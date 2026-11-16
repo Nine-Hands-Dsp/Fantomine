@@ -67,7 +67,7 @@ float FantomineAudioProcessor::shapePedal (float e, bool bipolar)
 const char* FantomineAudioProcessor::getTargetName (int t)
 {
     static const char* n[] = { "PITCH", "OCTAVE", "VIBRATO", "SPEED", "BLEND", "GLIDE", "RANGE", "TONE", "PEDAL MODE" };
-    if (t == kLearnFootswitch) return "FOOTSWITCH";
+    if (t == kLearnFootswitch) return "BYPASS";
     return juce::isPositiveAndBelow (t, (int) kNumTargets) ? n[t] : "";
 }
 
@@ -270,7 +270,7 @@ void FantomineAudioProcessor::handleMidi (const juce::MidiBuffer& midi, int)
     for (const auto meta : midi)
     {
         const auto m = meta.getMessage();
-        if (m.isProgramChange()) { pendingProgram.store (m.getProgramChangeNumber()); continue; }
+        if (m.isProgramChange()) continue;           // Program Change ignore (menu final)
         if (! m.isController()) continue;
 
         const int cc = m.getControllerNumber();
