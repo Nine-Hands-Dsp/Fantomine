@@ -828,7 +828,7 @@ PopupMenu FantomineAudioProcessorEditor::buildContextMenu (int focus)
     PopupMenu factory, load, save;
     const auto& fp = P::getFactoryPresets();
     for (int i = 0; i < (int) fp.size(); ++i)
-        factory.addItem (100 + i, String (i + 1) + ". " + fp[(size_t) i].name, true,
+        NineHandsMenu::addItem (factory, 100 + i, String (i + 1) + ". " + fp[(size_t) i].name, icoDot, true,
                          proc.getCurrentProgram() == i && proc.getCurrentPresetName() == fp[(size_t) i].name);
     for (int s = 1; s <= 9; ++s)
     {
@@ -842,19 +842,19 @@ PopupMenu FantomineAudioProcessorEditor::buildContextMenu (int focus)
     menu.addSeparator();
 
     // reglages de jeu
-    PopupMenu settings, mode, wrange;
+    PopupMenu settings;
     const int pm = choice (proc, "pedalMode");
-    mode.addItem (21, "UP: heel = played note, toe = + Range", true, pm == 0);
-    mode.addItem (22, "DOWN: heel = played note, toe = - Range", true, pm == 1);
-    mode.addItem (23, "BIPOLAR: centre = played note", true, pm == 2);
-    settings.addSubMenu ("Pitch pedal direction", mode);
-    const int wr = choice (proc, "whammyRange");
-    wrange.addItem (41, "Heel -1 oct  >  centre 0  >  toe +1 oct", true, wr == 0);
-    wrange.addItem (42, "Heel 0  >  toe +1 oct", true, wr == 1);
-    wrange.addItem (43, "Heel 0  >  toe -1 oct", true, wr == 2);
-    settings.addSubMenu ("Octave whammy range", wrange);
-    settings.addSeparator();
+    settings.addSectionHeader ("Pitch pedal direction");
+    settings.addItem (21, "Up heel = played note, toe = + Range", true, pm == 0);
+    settings.addItem (22, "Down heel = played note, toe = - Range", true, pm == 1);
+    settings.addItem (23, "Bipolar centre = played note", true, pm == 2);
     settings.addItem (50, "MIDI pedals inverted (heel / toe)", true, flag (proc, "invert"));
+    settings.addSeparator();
+    const int wr = choice (proc, "whammyRange");
+    settings.addSectionHeader ("Octave whammy range");
+    settings.addItem (41, "Heel -1 oct  >  centre 0  >  toe +1 oct", true, wr == 0);
+    settings.addItem (42, "Heel 0  >  toe +1 oct", true, wr == 1);
+    settings.addItem (43, "Heel 0  >  toe -1 oct", true, wr == 2);
     menu.addSubMenu ("Settings", settings);
     menu.addSeparator();
 
@@ -863,17 +863,16 @@ PopupMenu FantomineAudioProcessorEditor::buildContextMenu (int focus)
     midi.addSectionHeader ("MIDI Learn");
     for (int t = 0; t < P::kNumTargets; ++t)
     {
-        const String label = t == P::kPitch ? "PITCH (bend)" : t == P::kOctave ? "OCTAVE (whammy)" : String (P::getTargetName (t));
-        midi.addItem (1000 + t * 10, "Learn: " + label + "  (" + ccText (ccOf (t)) + ")", true, lt == t);
+        const String nm = String (P::getTargetName (t)).toLowerCase();
+        const String label = t == P::kPitch ? "Pitch (bend)" : t == P::kOctave ? "Octave (whammy)" : nm.substring (0, 1).toUpperCase() + nm.substring (1);
+        NineHandsMenu::addItem (midi, 1000 + t * 10, "Learn: " + label + " (" + ccText (ccOf (t)) + ")", icoMidi, true, lt == t);
     }
-    midi.addItem (30, "Learn: Footswitch  (" + ccText (proc.footswitchCC.load()) + ")", true, lt == P::kLearnFootswitch);
+    NineHandsMenu::addItem (midi, 30, "Learn: Bypass (" + ccText (proc.footswitchCC.load()) + ")", icoSwitch, true, lt == P::kLearnFootswitch);
     midi.addSeparator();
     midi.addItem (1200, "Cancel MIDI learn", lt >= 0);
     midi.addItem (1201, "Clear all MIDI assignments");
     midi.addSeparator();
     NineHandsWindow::addMidiFootswitchMode (midi, proc.midiFsLatching.load());
-    midi.addSeparator();
-    NineHandsWindow::addProgramChangeInfo (midi);
     menu.addSubMenu ("MIDI", midi);
     menu.addSeparator();
 
