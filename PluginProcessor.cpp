@@ -545,6 +545,7 @@ void FantomineAudioProcessor::setStateInformation (const void* data, int sizeInB
             if (t != kPitch && targetCC[(size_t) t].load() >= 0) factory = false;
         if (factory) targetCC[kPitch].store (-1);
         uiHeight.store ((int) state.getProperty ("uiHeight", -1));
+        uiHeight.store (0);   // NINEHANDS_SIZE_SESSION : la fenetre rouvre a la taille par defaut du plugin (taille de l'instance gardee pendant la session seulement)
         midiFsLatching.store ((bool) state.getProperty ("midiFsLatching", false));
         {
             // v2.1 : taille du menu (uiScaleIdx) ; projet plus ancien : sa hauteur si c'est une des trois tailles du menu
@@ -552,6 +553,7 @@ void FantomineAudioProcessor::setStateInformation (const void* data, int sizeInB
             const int hs[3] = { 495, 557, 743 };
             for (int i = 0; i < 3; ++i) if (uiHeight.load() > 0 && std::abs (uiHeight.load() - hs[i]) <= 2) idx = i;
             uiScaleIdx.store (juce::jlimit (-1, 2, state.hasProperty ("midiFsLatching") ? (int) state.getProperty ("uiScaleIdx", -1) : idx));
+            uiScaleIdx.store (-1);   // NINEHANDS_SIZE_SESSION : la fenetre rouvre a la taille par defaut du plugin (taille de l'instance gardee pendant la session seulement)
         }
         currentPresetName = state.getProperty ("presetName", "Classic Theremin").toString();
         currentProgram = (int) state.getProperty ("program", 0);
