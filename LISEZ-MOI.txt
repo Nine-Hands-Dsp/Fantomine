@@ -1,0 +1,32 @@
+FANTOMINE v2.2.0 (NINE HANDS | DSP) - compilation locale
+=========================================================
+
+Ce dossier contient tout le code et les images du plugin. Il suffit de lancer
+le script de votre systeme : il compile Fantomine.vst3 et l'installe.
+
+WINDOWS
+-------
+1. Une seule fois : installer Visual Studio 2022 Community (gratuit) ou
+   "Build Tools for Visual Studio 2022", en cochant
+   "Developpement Desktop en C++" (CMake et Git sont inclus).
+2. Double-cliquer sur build_windows.bat
+   (clic droit > "Executer en tant qu'administrateur" pour qu'il installe
+   aussi le plugin dans C:\Program Files\Common Files\VST3).
+3. Le plugin compile est aussi copie dans le dossier VST3 a cote du script.
+   Premiere compilation : quelques minutes ; les suivantes sont plus rapides.
+
+MACOS
+-----
+1. Une seule fois : Xcode (App Store) puis CMake (brew install cmake).
+2. Dans le Terminal : bash build_macos.sh
+   Le plugin est installe dans ~/Library/Audio/Plug-Ins/VST3.
+
+JUCE
+----
+La bibliotheque JUCE 9.0.4 est telechargee automatiquement la premiere fois
+(depuis github.com/juce-framework/JUCE, aucun compte GitHub necessaire).
+Pour compiler sans Internet : placez un dossier JUCE (version 9.0.4) a cote
+de ce dossier ou dedans ; les scripts l'utilisent alors automatiquement.
+
+Les codes du plugin (fabricant Swga, plugin Fntm) sont inchanges :
+vos projets Reaper retrouvent bien Fantomine.
