@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(Fantomine VERSION 2.2.1 LANGUAGES C CXX)
+project(Fantomine VERSION 2.2.2 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -22,7 +22,7 @@ else()
 endif()
 
 juce_add_plugin(Fantomine
-    COMPANY_NAME "NINE HANDS | DSP"
+    COMPANY_NAME "Nine Hands DSP"
     COMPANY_WEBSITE ""
     PLUGIN_MANUFACTURER_CODE Swga
     PLUGIN_CODE Fntm
