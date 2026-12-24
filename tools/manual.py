@@ -165,7 +165,7 @@ FACTORY = [("Classic Theremin",    35, 12, 35, 30, 45, 75,  0, "UP", "La référ
            ("Spectre Bass -1",     25, 12, 45, 10, 35, 65, -1, "DOWN", "Une octave en dessous, plongées à la pédale : basse spectrale."),
            ("Saucer Wobble",       55,  5, 30, 85, 85, 85,  0, "BIP.", "Vibrato rapide et profond : soucoupe volante."),
            ("Haunted Lead",        15,  2, 70, 40, 50, 70,  0, "UP", "Suivi serré, timbre d'anche : suit les traits rapides."),
-           ("Ondes Blend",         40, 12, 60, 25, 45, 45,  0, "UP", "Guitare et voix à parts presque égales, couleur Ondes Martenot."),
+           ("Ondes Blend",         40, 12, 60, 25, 45, 45,  0, "UP", "Guitare et voix à parts presque égales, couleur d'orgue électronique ancien."),
            ("Slow Phantom",       100, 24, 20, 25, 30, 100, 0, "DOWN", "Glide très lent, voix seule : maison hantée."),
            ("Tight Tracker",        2,  2, 25,  0, 50, 80,  0, "UP", "Glide instantané, sans vibrato : le suivi le plus précis."),
            ("Reed Wraith",         30, 12, 100, 35, 50, 80, 0, "UP", "TONE à fond : nasal, façon hautbois."),
@@ -176,13 +176,12 @@ f = [NextPageTemplate("p"), Spacer(1, 1), PageBreak()]     # page 1 = couverture
 
 f += [P("1. Présentation", "h1"),
       P("<b>FANTOMINE</b> transforme votre guitare en <b>thérémine</b>. Elle écoute la note jouée et la rechante avec une voix spectrale qui glisse "
-        "d'une note à l'autre : le glissando reconnaissable entre mille des films de science-fiction des années 1950, des musiques de Hitchcock et de "
-        "<i>Good Vibrations</i>."),
+        "d'une note à l'autre : le glissando reconnaissable entre mille des films de science-fiction des années 1950."),
       P("Un vrai thérémine a deux antennes, l'une pour la hauteur, l'autre pour le volume. Fantomine les transpose dans le monde du guitariste : la "
         "<b>hauteur</b> vient de la main gauche et une pédale d'expression MIDI la courbe en continu, comme une main qui s'approche de l'antenne ; le "
         "<b>volume</b> suit la dynamique de la main droite : jouez doucement et le fantôme murmure, attaquez fort et il chante."),
       P("Six potards règlent la façon dont la voix bouge (GLIDE, VIBRATO, SPEED), jusqu'où la pédale la courbe (RANGE), son timbre (TONE) et sa place "
-        "à côté de la guitare (BLEND). Le levier OCTAVE monte ou descend la voix d'une octave, ou balaie entre les octaves comme quand une"
+        "à côté de la guitare (BLEND). Le levier OCTAVE monte ou descend la voix d'une octave, ou balaie en continu entre les octaves quand une "
         "pédale le pilote."),
       P("<b>Trajet du signal.</b> Guitare (stéréo sommée en mono) &gt; suivi de note &gt; voix (glide, vibrato, tone) &gt; niveau qui suit votre jeu "
         "&gt; BLEND avec la guitare directe, qui passe toujours en parallèle sans aucun retard. Hauteur et octave sont lissées : jamais d'escalier, même "
@@ -216,7 +215,7 @@ ov = [["N°", "Commande", "Rôle"],
       ["6", "VIBRATO", "Profondeur du vibrato."],
       ["7", "SPEED", "Vitesse du vibrato, 3 à 9 Hz."],
       ["8", "BLEND", "Mélange guitare / voix."],
-      ["9", "Levier OCTAVE", "−1, 0, +1 octave ; avec une pédale."],
+      ["9", "Levier OCTAVE", "−1, 0, +1 octave ; pédale d'octave en continu."],
       ["10", "LED", "Suit la voix ; pulse en HOLD."],
       ["11", "Barre de presets / ligne d'état", "Au repos : flèches = preset précédent / suivant, clic sur le nom = menu. Pendant un réglage : la valeur en direct."],
       ["12", "Footswitch", "Clic : bypass · appui de 0,6 s : HOLD."],
@@ -230,13 +229,13 @@ f += [P("3. Vue d'ensemble de l'interface", "h1"), img(annotated, W), Spacer(1, 
 f += [P("4. Les commandes en détail", "h1")]
 ctl = [("GLIDE (FAST &gt; SLOW)", "Temps que met la voix pour atteindre une nouvelle note, de 2 ms (collée à votre jeu) à environ 0,7 s (un fantôme "
         "paresseux qui glisse). Courbe exponentielle : la première moitié couvre la zone jouable (2 à environ 40 ms), la seconde les grands glissandos. "
-        "Seuls les changements de note glissent ; la pédale de hauteur et ont leur propre lissage très court. Vers 11 h : le portamento"
+        "Seuls les changements de note glissent ; la pédale de hauteur et la pédale d'octave ont leur propre lissage très court. Vers 11 h : le portamento "
         "classique du thérémine. Défaut 35 %."),
        ("RANGE (±1 &gt; ±24)", "Nombre de demi-tons dont la pédale de hauteur courbe la voix en fin de course, par pas entiers de 1 à 24. RANGE ±12 "
         "avec la pédale en mode UP : pointe enfoncée = une octave au-dessus de la note jouée. Sans effet sur le levier OCTAVE. Défaut ±12."),
-       ("TONE (PURE &gt; REED)", "Tout à gauche : une sinusoïde presque pure, comme le thérémine RCA de Clara Rockmore. En tournant, des harmoniques "
+       ("TONE (PURE &gt; REED)", "Tout à gauche : une sinusoïde presque pure, comme un thérémine de concert. En tournant, des harmoniques "
         "s'ajoutent avec un léger déséquilibre pair / impair (la couleur hétérodyne des vrais thérémines) et un formant vocal monte vers 1,1 kHz, "
-        "jusqu'à un son d'anche proche du hautbois ou des Ondes Martenot. Défaut 35 %."),
+        "jusqu'à un son d'anche proche du hautbois. Défaut 35 %."),
        ("VIBRATO (0 &gt; WIDE)", "Profondeur du vibrato, jusqu'à environ ±0,65 demi-ton. Humanisé : sur chaque nouvelle note il part de zéro et "
         "s'épanouit en un tiers de seconde, sa vitesse et sa profondeur dérivent très légèrement. Défaut 30 %."),
        ("SPEED (SLOW &gt; FAST)", "Vitesse du vibrato, 3 à 9 Hz (affichée en Hz). Les thérémistes classiques restent vers 5 à 6 Hz (midi). "
@@ -251,15 +250,15 @@ f += bullets(["Tirez vers le haut ou le bas (<b>Maj</b> = 5 fois plus fin), ou u
               "avec un léger flou de mouvement quand le potard tourne vite (automation, pédale) ; les reflets restent fixes.",
               "<b>Clic droit sur un potard</b> : son MIDI Learn (section 6)."])
 
-f += [P("Levier OCTAVE et", "h2"),
+f += [P("Levier OCTAVE et pédale d'octave", "h2"),
       side(bullets(["Cliquez à gauche ou à droite de la poignée, faites-la glisser ou utilisez la molette : trois positions, −1, 0 et +1 octave.",
-                    "<b></b> : affectez une pédale d'expression MIDI à OCTAVE (clic droit sur le levier &gt; MIDI Learn) et le levier glisse"
+                    "<b>Pédale d'octave</b> : affectez une pédale d'expression MIDI à OCTAVE (clic droit sur le levier &gt; MIDI Learn) et le levier glisse "
                     "en continu avec le pied, la voix suivant entre les octaves sans paliers. La ligne d'état affiche la transposition exacte "
                     "(<i>OCTAVE +7.0 st</i>).",
                     "Toucher le levier à la souris (ou charger un preset) rend la main aux trois positions ; le mouvement suivant de la pédale reprend "
-                    "le contrôle. et la pédale de hauteur s'additionnent."]),
+                    "le contrôle. La pédale d'octave et la pédale de hauteur s'additionnent."]),
            [img(oct_img, 66 * mm), P("Levier sur 0 puis sur +1.", "small")], W - 70 * mm)]
-wr = [["Plage (clic droit &gt; Settings)", "Talon", "Centre", "Pointe"],
+wr = [["Plage de la pédale d'octave (clic droit &gt; Settings)", "Talon", "Centre", "Pointe"],
       ["Heel -1 oct &gt; centre 0 &gt; toe +1 oct (défaut)", "−1", "0", "+1"], ["Heel 0 &gt; toe +1 oct", "0", "+0,5", "+1"],
       ["Heel 0 &gt; toe -1 oct", "0", "−0,5", "−1"]]
 f += [KeepTogether([Spacer(1, 1 * mm), table(wr, [W - 54 * mm, 18 * mm, 18 * mm, 18 * mm])])]
@@ -279,7 +278,7 @@ fs = [["Action", "Résultat"],
       ["Appui long (0,6 s)", "HOLD on / off ; HOLD réactive aussi la pédale si elle était en bypass."]]
 f += [table(fs, [40 * mm, W - 40 * mm]), Spacer(1, 2 * mm)]
 f += bullets(["<b>HOLD</b> fige la note en cours et son niveau : le fantôme continue de chanter pendant que vous arrêtez de jouer ou jouez autre chose "
-              "par-dessus. La pédale de hauteur, et le vibrato agissent toujours sur la note figée. La LED pulse, l'écran affiche HOLD en violet"
+              "par-dessus. La pédale de hauteur, la pédale d'octave et le vibrato agissent toujours sur la note figée. La LED pulse, l'écran affiche HOLD en violet "
               "et la ligne d'état indique <i>HOLD - tap to release</i>.",
               "<b>LED</b> : pédale active, elle brille avec la voix ; en HOLD elle pulse ; en bypass elle est éteinte. Sa lumière se reflète sur la façade "
               "et dans le chrome du footswitch.",
@@ -292,7 +291,7 @@ f += [KeepTogether([Spacer(1, 1 * mm), img(glow_img, W), P("Glow 25 %, 50 %, 75 
 
 lc = [["Commande", "Type"],
       ["PITCH (pédale de hauteur)", "Continu, ±RANGE ; 14 bits accepté (CC 0-31 + LSB sur le CC n+32)."],
-      ["OCTAVE", "Continu : le levier glisse entre les octaves."],
+      ["OCTAVE (pedal)", "Continu : le levier glisse entre les octaves (plage de la pédale d'octave)."],
       ["VIBRATO, SPEED, BLEND, GLIDE, TONE", "Continu : le potard suit la pédale."],
       ["RANGE", "Continu, demi-tons entiers ±1 à ±24."],
       ["PEDAL MODE", "Sélecteur 3 positions : 0-42 UP, 43-85 DOWN, 86-127 BIPOLAR."],
@@ -312,7 +311,7 @@ f += bullets(["<b>Clic droit sur une commande</b> : un potard, le levier OCTAVE,
               "Clear, CC 64 ou CC 80 en un clic), <b>Clear all MIDI assignments</b> et <b>MIDI pedals inverted (heel / toe)</b>.",
               "<b>MIDI pedals inverted</b> est coché par défaut et inverse seulement les pédales PITCH et OCTAVE ; décochez-le si talon et pointe sont "
               "inversés avec votre pédale. Les premiers 4 % de course au talon (et 4 % autour du centre en BIPOLAR) sont une zone morte.",
-              "Tout est aussi automatisable depuis le DAW : Glide, Range, Tone, Vibrato, Speed, Blend, Octave, Octave, Range, Pedal Mode, "
+              "Tout est aussi automatisable depuis le DAW : Glide, Range, Tone, Vibrato, Speed, Blend, Octave, Octave Pedal, Octave Pedal Range, Pedal Mode, "
               "Expression, MIDI Pedal Invert, Bypass, Hold."])
 f += [KeepTogether([Spacer(1, 1 * mm), table(lc, [52 * mm, W - 52 * mm])]),
       KeepTogether([P("Sens de la pédale de hauteur (pastille de l'écran ou clic droit &gt; Settings)", "h2"), table(pd, [40 * mm, 70 * mm, W - 110 * mm])])]
@@ -329,7 +328,7 @@ f += bullets(["La fenêtre s'ouvre à la taille par défaut, <b>60 %</b> tant qu
               "d'état prend sa place en fondu et affiche la valeur, puis s'efface ; un clic sur la pastille fait revenir la barre de presets tout de suite."])
 f += [side([img(bar_img, 70 * mm), P("Barre de presets au repos, puis ligne d'état pendant un réglage.", "small")],
            [P("Tous les menus s'ouvrent là où vous cliquez. Le menu principal contient : <b>Plugin size</b>, <b>Glow</b>, <b>Factory presets</b>, "
-              "<b>Load / Save user preset</b>, <b>Settings</b>, <b>MIDI</b>, puis la ligne de version.")],
+              "<b>Load / Save user preset</b>, <b>Settings</b> (sens de la pédale de hauteur, plage de la pédale d'octave), <b>MIDI</b>, puis la ligne de version.")],
            76 * mm),
       Spacer(1, 2 * mm), KeepTogether([img(menus_img, W), P("Menu principal, menu d'un potard et sous-menu Glow.", "small")])]
 
@@ -360,7 +359,7 @@ ts = [["Problème", "Solution"],
       ["Pas de voix", "Titre allumé (pas de bypass) ? BLEND pas tout à fait sur DRY ? Niveau d'entrée suffisant ? Jouez une note seule et nette."],
       ["La voix saute d'une octave", "Fondamentale faible : micro manche, tonalité fermée, pas de drive avant Fantomine."],
       ["La pédale ne fait rien", "Point MIDI immobile = le MIDI n'arrive pas (routage) ; il clignote = la pédale n'est pas encore assignée : faites le MIDI Learn."],
-      ["La pédale agit à l'envers", "PITCH : changez le sens de la pédale. OCTAVE : changez la plage. Talon et pointe inversés : décochez MIDI pedals inverted."],
+      ["La pédale agit à l'envers", "PITCH : changez le sens de la pédale. OCTAVE : changez la plage de la pédale d'octave. Talon et pointe inversés : décochez MIDI pedals inverted."],
       ["Le levier ne suit plus la pédale", "Vous l'avez touché ou avez chargé un preset : bougez de nouveau la pédale."],
       ["macOS ne charge pas le plugin", "Retirez l'attribut de quarantaine (section 2), puis rescannez."]]
 f += [KeepTogether([P("Dépannage", "h2"), table(ts, [48 * mm, W - 48 * mm])])]
@@ -371,7 +370,7 @@ tech = [["Format", "VST3 - Windows 64 bits, macOS universel (Apple Silicon + Int
         ["Suivi de note", "monophonique, d'environ 33 Hz à 1,4 kHz, analyse toutes les 5 ms"],
         ["Voix", "oscillateur additif sans repliement, 12 harmoniques, formant vocal, vibrato humanisé, lente dérive hétérodyne"],
         ["Pédale de hauteur", "±1 à ±24 demi-tons, UP / DOWN / BIPOLAR, CC 7 ou 14 bits"],
-        ["Octave", "−1 / 0 / +1, ou continue (3 plages)"],
+        ["Octave", "−1 / 0 / +1, ou pédale d'octave continue (3 plages)"],
         ["MIDI", "MIDI Learn sur 9 commandes + footswitch, aucun CC assigné par défaut, assignations sauvegardées avec le projet"],
         ["Presets", "12 usine (programmes VST3) + 9 utilisateur communs à toutes les instances"],
         ["Bypass", "fondu de 12 ms, lumières éteintes"],

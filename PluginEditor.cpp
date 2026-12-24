@@ -93,6 +93,7 @@ FantomineAudioProcessorEditor::FantomineAudioProcessorEditor (FantomineAudioProc
     L.markerGlow = png (BinaryData::knob_marker_glow_png, BinaryData::knob_marker_glow_pngSize);
     nh::Knob::Style st;
     st.hitRadius = layout::knobR * 1.05f / layout::knobLayer;
+    st.blurMax = 0.0f;                       // potards nets : aucun flou de mouvement
     for (int i = 0; i < 6; ++i)
     {
         knobs[(size_t) i] = std::make_unique<nh::Knob> (*proc.apvts.getParameter (knobIds[i]), L, st);
@@ -124,7 +125,7 @@ FantomineAudioProcessorEditor::FantomineAudioProcessorEditor (FantomineAudioProc
     ledLevel = on ? 0.8f : 0.0f;
     wasOn = on;
     octAnim = (float) choice (proc, "octave");
-    lastOctave = choice (proc, "octave"); lastMode = choice (proc, "pedalMode"); lastWRange = choice (proc, "Range");
+    lastOctave = choice (proc, "octave"); lastMode = choice (proc, "pedalMode"); lastWRange = choice (proc, "octavePedalRange");
     lastBypass = ! on; lastHold = flag (proc, "hold"); lastInvert = flag (proc, "invert");
     lastExp = proc.apvts.getRawParameterValue ("expression")->load();
     lastPresetName = proc.getCurrentPresetName();
@@ -343,7 +344,7 @@ void FantomineAudioProcessorEditor::timerCallback()
             if (auto* prm = proc.apvts.getParameter (knobIds[i])) flash (String (knobNames[i]) + "   " + prm->getCurrentValueAsText());
         lastKnob[(size_t) i] = v;
     }
-    const int oct = choice (proc, "octave"), mode = choice (proc, "pedalMode"), wr = choice (proc, "Range");
+    const int oct = choice (proc, "octave"), mode = choice (proc, "pedalMode"), wr = choice (proc, "octavePedalRange");
     const bool bypass = flag (proc, "bypass"), hold = flag (proc, "hold"), inv = flag (proc, "invert");
     const float exp = proc.apvts.getRawParameterValue ("expression")->load();
     if (! presetLoaded)
@@ -351,7 +352,7 @@ void FantomineAudioProcessorEditor::timerCallback()
         if (oct != lastOctave) { const char* t[] = { "OCTAVE  -1", "OCTAVE  0", "OCTAVE  +1" }; flash (t[jlimit (0, 2, oct)]); }
         if (mode != lastMode)  { const char* t[] = { "PEDAL  UP", "PEDAL  DOWN", "PEDAL  BIPOLAR" }; flash (t[jlimit (0, 2, mode)]); }
     }
-    if (wr != lastWRange) { const char* t[] = { " -1 > +1 oct", " 0 > +1 oct", " 0 > -1 oct" }; flash (t[jlimit (0, 2, wr)]); }
+    if (wr != lastWRange) { const char* t[] = { "OCT PEDAL  -1 > +1 oct", "OCT PEDAL  0 > +1 oct", "OCT PEDAL  0 > -1 oct" }; flash (t[jlimit (0, 2, wr)]); }
     if (bypass != lastBypass) flash (bypass ? "BYPASS" : "EFFECT ON", 1.6);
     if (hold != lastHold)     flash (hold ? "HOLD  -  tap to release" : "HOLD released", hold ? 3.0 : 1.6);
     if (inv != lastInvert)    flash (inv ? "MIDI pedal inverted" : "MIDI pedal normal");
@@ -373,9 +374,7 @@ void FantomineAudioProcessorEditor::timerCallback()
     }
 
     const float st = now < statusUntil ? 1.0f : 0.0f;
-    statusAlpha += (st - statusAlpha) * (st > statusAlpha ? 0.45f : 0.30f);      // ~120 ms a l'apparition, ~300 ms au retour
-    if (statusAlpha < 0.005f) statusAlpha = 0.0f;
-    if (statusAlpha > 0.995f) statusAlpha = 1.0f;
+    statusAlpha = st;                        // la ligne d'etat remplace le nom du preset, sans fondu croise (jamais les deux textes)
     presetText = presetLine();
 
     // ---- lumieres : extinction rapide, allumage plus doux, petit scintillement du neon a l'allumage
@@ -849,9 +848,11 @@ PopupMenu FantomineAudioProcessorEditor::buildContextMenu (int focus)
     settings.addItem (22, "Down heel = played note, toe = - Range", true, pm == 1);
     settings.addItem (23, "Bipolar centre = played note", true, pm == 2);
     settings.addItem (50, "MIDI pedals inverted (heel / toe)", true, flag (proc, "invert"));
+    settings.addItem (51, "Reset pitch pedal range (" + proc.pedalRangeText (0) + ")");
+    settings.addItem (52, "Reset octave pedal range (" + proc.pedalRangeText (1) + ")");
     settings.addSeparator();
-    const int wr = choice (proc, "Range");
-    settings.addSectionHeader ("Octave range");
+    const int wr = choice (proc, "octavePedalRange");
+    settings.addSectionHeader ("Octave pedal range");
     settings.addItem (41, "Heel -1 oct  >  centre 0  >  toe +1 oct", true, wr == 0);
     settings.addItem (42, "Heel 0  >  toe +1 oct", true, wr == 1);
     settings.addItem (43, "Heel 0  >  toe -1 oct", true, wr == 2);
@@ -864,7 +865,7 @@ PopupMenu FantomineAudioProcessorEditor::buildContextMenu (int focus)
     for (int t = 0; t < P::kNumTargets; ++t)
     {
         const String nm = String (P::getTargetName (t)).toLowerCase();
-        const String label = t == P::kPitch ? "Pitch (bend)" : t == P::kOctave ? "Octave" : nm.substring (0, 1).toUpperCase() + nm.substring (1);
+        const String label = t == P::kPitch ? "Pitch (bend)" : t == P::kOctave ? "Octave (pedal)" : nm.substring (0, 1).toUpperCase() + nm.substring (1);
         NineHandsMenu::addItem (midi, 1000 + t * 10, "Learn: " + label + " (" + ccText (ccOf (t)) + ")", icoMidi, true, lt == t);
     }
     NineHandsMenu::addItem (midi, 30, "Learn: Bypass (" + ccText (proc.footswitchCC.load()) + ")", icoSwitch, true, lt == P::kLearnFootswitch);
@@ -905,7 +906,7 @@ void FantomineAudioProcessorEditor::showContextMenu (int focus)
             else if (r > 200 && r < 300) pr.loadUserPreset (r - 200);
             else if (r > 300 && r < 400) { pr.saveUserPreset (r - 300); ed.flash ("Saved  User " + String (r - 300)); }
             else if (r >= 21 && r <= 23) ed.setChoice ("pedalMode", r - 21);
-            else if (r >= 41 && r <= 43) ed.setChoice ("Range", r - 41);
+            else if (r >= 41 && r <= 43) ed.setChoice ("octavePedalRange", r - 41);
             else if (r == 30) pr.learnTarget.store (pr.learnTarget.load() == P::kLearnFootswitch ? -1 : P::kLearnFootswitch);
             else if (r == 31) { pr.footswitchCC.store (-1); ed.flash ("FOOTSWITCH  MIDI cleared"); }
             else if (r == 32) pr.assignCC (P::kLearnFootswitch, 64);
@@ -915,6 +916,7 @@ void FantomineAudioProcessorEditor::showContextMenu (int focus)
                 if (auto* prm = pr.apvts.getParameter ("invert"))
                     prm->setValueNotifyingHost (prm->getValue() < 0.5f ? 1.0f : 0.0f);
             }
+            else if (r == 51 || r == 52) { pr.resetPedalRange (r - 51); ed.flash (r == 51 ? "PITCH pedal range reset" : "OCTAVE pedal range reset"); }
             else if (r == 1200) pr.learnTarget.store (-1);
             else if (r == 1201)
             {

@@ -5,6 +5,7 @@
 //==============================================================================
 //  WindowMinSize : empêche la fenêtre du DAW qui contient le plugin d'être
 //  réduite en dessous de la taille de la pédale.
+//
 //  Le format VST3 ne permet pas à un plugin d'interdire au DAW de rétrécir sa
 //  propre fenêtre (Reaper, par exemple, laisse toujours tirer le bord et coupe
 //  alors l'interface). On agit donc directement sur la fenêtre du DAW :

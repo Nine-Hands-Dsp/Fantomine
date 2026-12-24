@@ -1,7 +1,7 @@
 // Fantomine (NINE HANDS | DSP) — moteur DSP de la voix thérémine.
 // Indépendant de JUCE pour pouvoir être testé hors ligne.
-// Chaîne : entrée guitare mono -> passe-haut -> passe-bas + décimation ->
-// détection de hauteur YIN -> note cible (+ octave + courbure pédale)
+// Chaîne : entrée guitare mono -> suivi de hauteur continu (PitchTracker.h : coups de médiator multibandes,
+// NSDF, tenue de la note, suivi des tirés et du vibrato jusque dans la fin de la note) -> note cible (+ octave + pédale)
 // -> glide (portamento en domaine logarithmique) -> vibrato humanisé
 // -> oscillateur additif sans repliement (timbre PURE..REED)
 // -> formant "voix" -> enveloppe suivie sur la guitare -> mélange.
@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <vector>
 #include <algorithm>
+#include "PitchTracker.h"
 
 namespace fantomine
 {
@@ -63,249 +64,29 @@ struct Biquad
 };
 
 //==============================================================================
-// Détecteur de hauteur YIN monophonique, travaillant sur un signal décimé (~12 kHz).
-//  - détection d'attaque : après chaque nouvelle note, l'analyse ne regarde que ce qui suit
-//    l'attaque (la note précédente qui sonne encore ne « colle » plus), puis la fenêtre s'agrandit ;
-//  - repli sur le minimum global quand aucun creux franc n'existe (cordes qui sonnent ensemble) ;
-//  - correction d'octave dans les deux sens (fondamental faible au micro chevalet, sous-multiples).
-class PitchTracker
+// Mouvement de pédale sans paliers : rampe linéaire vers chaque nouvelle valeur sur l'intervalle mesuré entre deux
+// messages (4 à 50 ms), puis lissage à 2 pôles (7 ms).
+class GestureSmoother
 {
 public:
-    void prepare (double sampleRate)
+    void prepare (double sampleRate) { sr = sampleRate; k = 1.0 - std::exp (-1.0 / (0.007 * sr)); snap (goal); }
+    void snap (double v) { goal = ramp = z1 = z2 = v; step = 0.0; left = 0; since = 1 << 28; }
+    void set (double v)
     {
-        decim = std::max (1, (int) std::lround (sampleRate / 12000.0));
-        dsr = sampleRate / decim;
-
-        hp.setHighpass (sampleRate, 28.0, 0.707);   // garde le fondamental d'une 7 cordes en G (et plus bas)
-        lp1.setLowpass (sampleRate, 1800.0, 0.54);
-        lp2.setLowpass (sampleRate, 1800.0, 1.31);
-        hp.reset(); lp1.reset(); lp2.reset();
-
-        // note la plus grave suivie : 33 Hz (Do1) -> une 7 cordes en G (Sol1, 49 Hz) et ~4 tons plus bas
-        maxTau     = (int) (dsr / 33.0);
-        minTau     = std::max (2, (int) (dsr / 1400.0));
-        windowSize = (int) std::lround (dsr * 0.032);          // 32 ms en régime établi
-        minWindow  = (int) std::lround (dsr * 0.010);          // 10 ms minimum juste après l'attaque
-        hop        = std::max (8, (int) std::lround (dsr * 0.003)); // une analyse toutes les 3 ms
-
-        ring.assign ((size_t) (windowSize + maxTau + 16), 0.0f);
-        diff.assign ((size_t) maxTau + 2, 0.0f);
-        raw.assign ((size_t) maxTau + 2, 0.0f);
-        frame.assign (ring.size(), 0.0f);
-        writePos = 0; counter = 0; hopCounter = 0;
-        hist[0] = hist[1] = hist[2] = 0.0;
-        histCount = 0;
-        detected = false; midi = 0.0; confidence = 0.0;
-        fastEnv = slowEnv = 0.0;
-        onsetHP.setHighpass (sampleRate, 1500.0, 0.707);
-        onsetHP2.setHighpass (sampleRate, 1500.0, 0.707);
-        onsetHP.reset(); onsetHP2.reset();
-        fastC = std::exp (-1.0 / (0.004 * sampleRate));
-        slowC = std::exp (-1.0 / (0.060 * sampleRate));
-        sinceOnset = 1 << 30; refractory = (int) (0.050 * sampleRate);   // compté en échantillons pleine fréquence
-        onsetFlag = false;
+        if (v == goal) return;
+        left = (int) std::clamp ((double) since, 0.004 * sr, 0.05 * sr);
+        goal = v; step = (goal - ramp) / (double) left; since = 0;
     }
-
-    // Renvoie true quand une nouvelle analyse vient d'être faite.
-    bool push (float x)
+    double next()
     {
-        // --- détection d'attaque sur les aigus (le médiator), pleine fréquence ---
-        // les aigus ne « pulsent » pas avec les notes graves, contrairement à l'enveloppe large bande
-        const double h = std::abs (onsetHP2.process (onsetHP.process (x)));
-        fastEnv = h > fastEnv ? h : fastC * fastEnv + (1.0 - fastC) * h;
-        slowEnv = slowC * slowEnv + (1.0 - slowC) * h;
-        if (sinceOnset < (1 << 30)) ++sinceOnset;
-        if (sinceOnset > refractory && fastEnv > 3.0 * slowEnv + 2.0e-4)
-        {
-            sinceOnset = 0;
-            histCount = 0;            // l'ancienne note ne vote plus dans la médiane
-            onsetFlag = true;
-        }
-
-        double y = lp2.process (lp1.process (hp.process (x)));
-        if (++counter < decim) return false;
-        counter = 0;
-
-        ring[(size_t) writePos] = (float) y;
-        writePos = (writePos + 1) % (int) ring.size();
-
-        if (++hopCounter < hop) return false;
-        hopCounter = 0;
-        analyse();
-        return true;
+        if (since < (1 << 28)) ++since;
+        if (left > 0) { ramp += step; if (--left == 0) ramp = goal; }
+        z1 += (ramp - z1) * k; z2 += (z1 - z2) * k;
+        return z2;
     }
-
-    bool   hasPitch() const     { return detected; }
-    double getMidi() const      { return midi; }
-    double getConfidence() const{ return confidence; }
-    bool   takeOnset()          { const bool o = onsetFlag; onsetFlag = false; return o; }
-
 private:
-    void analyse()
-    {
-        const int N = (int) ring.size();
-
-        // longueur utilisable : tout le tampon, ou seulement ce qui suit la dernière attaque
-        // (on laisse ~4 ms à l'attaque du médiator pour passer)
-        const int skip = (int) (0.004 * dsr);
-        const int full = windowSize + maxTau;
-        const int since = sinceOnset / decim;                 // en échantillons décimés
-        int usable = full;
-        if (since < full + skip)
-            usable = since - skip;
-        if (usable < minWindow + minTau * 2) { return; }   // trop tôt : on garde l'estimation précédente
-
-        // découpage fenêtre / décalage maximal
-        int tauLim = std::min (maxTau, usable - minWindow);
-        int W = std::min (windowSize, usable - tauLim);
-        if (tauLim < minTau + 2 || W < minWindow) return;
-
-        int start = writePos - (W + tauLim); while (start < 0) start += N;
-        double energy = 0.0;
-        for (int i = 0; i < W + tauLim; ++i)
-        {
-            const float v = ring[(size_t) ((start + i) % N)];
-            frame[(size_t) i] = v;
-            energy += (double) v * v;
-        }
-
-        if (energy / (W + tauLim) < 1.0e-7)          // silence : on oublie la note
-        {
-            detected = false; confidence = 0.0; histCount = 0;
-            return;
-        }
-
-        // fonction de différence (YIN étape 2) + normalisation cumulée (étape 3)
-        diff[0] = 1.0f;
-        double running = 0.0;
-        const float* f = frame.data();
-        for (int tau = 1; tau <= tauLim; ++tau)
-        {
-            // 4 accumulateurs indépendants : le compilateur peut vectoriser sans -ffast-math
-            float a0 = 0.0f, a1 = 0.0f, a2 = 0.0f, a3 = 0.0f;
-            const float* g = f + tau;
-            int i = 0;
-            for (; i + 3 < W; i += 4)
-            {
-                const float d0 = f[i] - g[i], d1 = f[i + 1] - g[i + 1], d2 = f[i + 2] - g[i + 2], d3 = f[i + 3] - g[i + 3];
-                a0 += d0 * d0; a1 += d1 * d1; a2 += d2 * d2; a3 += d3 * d3;
-            }
-            for (; i < W; ++i) { const float d = f[i] - g[i]; a0 += d * d; }
-            const double s = (double) ((a0 + a1) + (a2 + a3));
-            running += s;
-            raw[(size_t) tau] = (float) s;
-            diff[(size_t) tau] = (float) (running > 0.0 ? s * tau / running : 1.0);
-        }
-
-        auto localMin = [this, tauLim] (int tau)
-        {
-            while (tau + 1 < tauLim && diff[(size_t) tau + 1] < diff[(size_t) tau]) ++tau;
-            while (tau - 1 > minTau && diff[(size_t) tau - 1] < diff[(size_t) tau]) --tau;
-            return tau;
-        };
-
-        // valeur du creux interpolée (une période non entière tombe entre deux échantillons)
-        auto rawMin = [this, tauLim] (int t)
-        {
-            if (t <= 1 || t >= tauLim - 1) return (double) raw[(size_t) t];
-            const double a = raw[(size_t) t - 1], b = raw[(size_t) t], c = raw[(size_t) t + 1];
-            const double den = a - 2.0 * b + c;
-            return den > 1e-12 ? std::max (0.0, b - (c - a) * (c - a) / (8.0 * den)) : b;
-        };
-
-        // seuil absolu (étape 4)
-        int best = -1;
-        const float threshold = 0.12f;
-        for (int tau = minTau; tau < tauLim; ++tau)
-            if (diff[(size_t) tau] < threshold) { best = localMin (tau); break; }
-
-       #ifdef FANTO_DEBUG
-        dbgPath = best < 0 ? 2 : 1;
-       #endif
-        if (best < 0)
-        {
-            // repli : minimum global (plusieurs cordes qui sonnent, note qui s'éteint)
-            int g = minTau;
-            for (int tau = minTau + 1; tau < tauLim; ++tau)
-                if (diff[(size_t) tau] < diff[(size_t) g]) g = tau;
-            if (diff[(size_t) g] > 0.40f || W < windowSize / 2) { confidence *= 0.6; if (confidence < 0.2) detected = false; return; }
-            // préfère le plus petit sous-multiple presque aussi bon (évite l'octave en dessous)
-            best = g;
-            for (int k = 4; k >= 2; --k)
-            {
-                const int t = localMin (std::max (minTau, (int) std::lround ((double) g / k)));
-                if (std::abs (t * k - g) <= 2 + g / 40 && diff[(size_t) t] < diff[(size_t) g] + 0.06f) { best = t; break; }
-            }
-        }
-        else
-        {
-            // fondamental faible (micro chevalet) : si 2τ est nettement meilleur, la vraie période est 2τ
-            for (int k = 2; k <= 3; ++k)
-            {
-                const int t2 = best * k;
-                if (t2 + 1 >= tauLim) break;
-                // comparaison sur la différence brute (sans la normalisation cumulée, qui favorise les grands τ)
-                int t = t2;
-                for (int j = std::max (minTau, t2 - 3 - t2 / 40); j <= std::min (tauLim - 1, t2 + 3 + t2 / 40); ++j)
-                    if (raw[(size_t) j] < raw[(size_t) t]) t = j;
-                if (diff[(size_t) best] > 0.08f && rawMin (t) < 0.25 * rawMin (best))
-                {
-                   #ifdef FANTO_DEBUG
-                    dbgPath = 10 + k;
-                   #endif
-                    best = t; break; }
-            }
-        }
-
-        // trop tôt pour exclure une période deux fois plus longue : on attend un peu plus de signal
-        if (best * 2 > tauLim && tauLim < maxTau && diff[(size_t) best] > 0.05f) return;
-
-        // interpolation parabolique (étape 5)
-        double betterTau = best;
-        if (best > 1 && best < tauLim - 1)
-        {
-            const double s0 = diff[(size_t) best - 1], s1 = diff[(size_t) best], s2 = diff[(size_t) best + 1];
-            const double den = 2.0 * (2.0 * s1 - s2 - s0);
-            if (std::abs (den) > 1e-12) betterTau = best + (s2 - s0) / den;
-        }
-
-        const double m = hzToMidi (dsr / betterTau);
-        const double c = 1.0 - diff[(size_t) best];
-       #ifdef FANTO_DEBUG
-        if (fantoDebug) printf ("      [W=%d lim=%d best=%d d'=%.3f m=%.2f path=%d]\n", W, tauLim, best, diff[(size_t) best], m, dbgPath);
-       #endif
-
-        // médiane sur 3 analyses pour rejeter les erreurs isolées
-        hist[2] = hist[1]; hist[1] = hist[0]; hist[0] = m;
-        histCount = std::min (3, histCount + 1);
-        double med = m;
-        if (histCount == 3)
-        {
-            const double a = hist[0], b = hist[1], d = hist[2];
-            med = std::max (std::min (a, b), std::min (std::max (a, b), d));
-            if (std::abs (m - med) < 0.5) med = m;   // note stable : on garde la plus récente
-        }
-
-        midi = med;
-        confidence = c;
-        detected = true;
-    }
-
-    Biquad hp, lp1, lp2, onsetHP, onsetHP2;
-    int decim = 4, windowSize = 384, minWindow = 72, maxTau = 363, minTau = 8, hop = 36;
-    double dsr = 12000.0;
-    std::vector<float> ring, diff, raw, frame;
-    int writePos = 0, counter = 0, hopCounter = 0;
-    double hist[3] {};
-    int histCount = 0;
-    bool detected = false;
-    double midi = 0.0, confidence = 0.0;
-    double fastEnv = 0.0, slowEnv = 0.0, fastC = 0.0, slowC = 0.0;
-    int sinceOnset = 1 << 30, refractory = 540;
-    bool onsetFlag = false;
-   #ifdef FANTO_DEBUG
- public: bool fantoDebug = false; int dbgPath = 0;
-   #endif
+    double sr = 48000.0, goal = 0, ramp = 0, step = 0, z1 = 0, z2 = 0, k = 1;
+    int left = 0, since = 1 << 28;
 };
 
 //==============================================================================
@@ -352,7 +133,7 @@ public:
         phase = 0.0;
         curMidi = 57.0; targetMidi = 57.0; haveNote = false;
         env = 0.0; voiceAmp = 0.0; heldAmp = 0.0;
-        expSmooth = 0.0; vibPhase = 0.0; vibDepthRamp = 0.0;
+        expSmooth = 0.0; vibPhase = 0.0; gExp.prepare (sr); gOct.prepare (sr); gExp.snap (0.0); gOct.snap (0.0); vibDepthRamp = 0.0;
         driftA = driftB = 0.0; rateJit = 0.0; depthJit = 0.0;
         lastTone = -1.0f;
         for (auto& h : harmAmp) h = 0.0;
@@ -362,19 +143,15 @@ public:
         envRel = std::exp (-1.0 / (0.180 * sr));
         ampAtt = std::exp (-1.0 / (0.012 * sr));
         ampRel = std::exp (-1.0 / (0.140 * sr));
-        expCoef = std::exp (-1.0 / (0.012 * sr));   // lissage pédale : supprime l'escalier des CC 7 bits
         blendSm = 0.7; blendCoef = std::exp (-1.0 / (0.02 * sr));
-        octSm = 0.0; octCoef = std::exp (-1.0 / (0.015 * sr));     // réponse rapide, sans escalier
         vibSm = 0.0; vibCoef = std::exp (-1.0 / (0.03 * sr));
-        sinceOnsetS = 1 << 30; notePeak = 0.0; noiseFloor = 1.0e-4;
+        notePeak = 0.0; noiseFloor = 1.0e-4; gateDb = -54.0f; gateTick = 0; quietSamples = 0;
+        pitchSm = 57.0; pitchK = 1.0 - std::exp (-1.0 / (0.003 * sr));
         floorC = std::exp (-1.0 / (2.0 * sr));
         envLag = 0.0; lagC = std::exp (-1.0 / (0.25 * sr));
         candSince = 1 << 30; candPeak = 0.0;
         warmup = (int) (1.0 * sr);                 // 1 s pour mesurer le bruit de fond avant d'accepter un swell
         peakWindow = (int) (0.050 * sr);           // crête mesurée sur les 50 ms après l'attaque
-        onsetValid = (int) (0.600 * sr);           // une attaque autorise un saut de note pendant 0,6 s
-        stableHops = 14;                           // ~40 ms de hauteur stable (analyses toutes les 3 ms)
-        pendingCount = 0;
     }
 
     // Traite un bloc mono (entrée guitare -> sortie mélangée).
@@ -398,6 +175,9 @@ public:
             default: bendTarget =  p.expression * p.rangeSemis; break;               // UP
         }
 
+        gExp.set (bendTarget);
+        gOct.set ((double) p.octaveSemis);
+
         for (int i = 0; i < numSamples; ++i)
         {
             const double x = in[i];
@@ -409,18 +189,14 @@ public:
 
             // --- détection de hauteur ---
             // --- crête de la note en cours (sert à ignorer la fin de note et le ronflement) ---
-            if (sinceOnsetS < (1 << 30)) ++sinceOnsetS;
             if (warmup > 0) --warmup;
             // attaque candidate : on mesure sa crête pendant 50 ms, puis on la valide seulement
             // si elle dépasse franchement le bruit de fond (le clic d'une corde étouffée ne compte pas)
             if (candSince < peakWindow)
             {
                 candPeak = std::max (candPeak, env);
-                if (++candSince == peakWindow && candPeak > 8.0 * noiseFloor + 0.002)
-                {
-                    notePeak = candPeak;
-                    sinceOnsetS = peakWindow;
-                }
+                // trémolo au médiator : chaque coup relance la crête sans couper la voix
+                if (++candSince == peakWindow && candPeak > 8.0 * noiseFloor + 0.002) notePeak = candPeak;
             }
             // plancher de bruit (ronflement, souffle) : suit l'enveloppe vers le bas tout de suite,
             // remonte lentement seulement quand aucune note ne sonne vraiment
@@ -430,51 +206,52 @@ public:
             envLag = lagC * envLag + (1.0 - lagC) * env;
             if (haveNote && candSince >= peakWindow && env > notePeak) notePeak = env;   // crête réelle de la note (swell compris)      // enveloppe « en retard » : sert à repérer un swell qui monte
 
-            if (tracker.push ((float) x) && ! p.hold)
+            // seuil de détection : 8 dB au-dessus du bruit de fond de la guitare (souffle, ronflette), entre -66 et -44 dBFS
+            if (++gateTick >= 256)
             {
-                if (tracker.takeOnset()) { pendingCount = 0; candSince = 0; candPeak = env; }
-                if (tracker.hasPitch() && tracker.getConfidence() > 0.5 && env > 0.0025)
+                gateTick = 0;
+                gateDb = (float) std::clamp (20.0 * std::log10 (std::max (noiseFloor, 1.0e-7)) + 8.0, -66.0, -44.0);
+            }
+            // une note qui sonne encore dans la voix reste suivie jusque dans sa fin (tirés, vibrato, tige)
+            const bool sustainListen = haveNote && voiceAmp > 0.015 && ! p.hold;
+            const int ev = tracker.process ((float) x, gateDb, sustainListen);
+            if (tracker.pickedNow()) { candSince = 0; candPeak = env; }
+
+            if (ev != PitchTracker::None && ! p.hold && tracker.hasPitch())
+            {
+                const double m = tracker.midi();
+                if (ev == PitchTracker::Moved || ev == PitchTracker::SameNote)
                 {
-                    const double m = tracker.getMidi();
-                    const double dist = std::abs (m - targetMidi);
-                    const bool jump = ! haveNote || dist > 0.6;
-                    bool accept = true;
-                    if (jump)
+                    // tiré, vibrato, tige ou même note rejouée (trémolo au médiator) : la voix suit tout de suite,
+                    // sans glide, sans relancer son vibrato ni son attaque
+                    if (! haveNote) { curMidi = targetMidi = m; haveNote = true; gestureReset (m); }
+                    else
                     {
-                        // un changement de note doit être confirmé par 2 analyses d'accord (3 ms d'écart) :
-                        // évite les « pépins » au moment de l'attaque du médiator
-                        if (pendingCount > 0 && std::abs (m - pendingMidi) < 0.5) ++pendingCount;
-                        else { pendingMidi = m; pendingCount = 1; }
-                        accept = pendingCount >= 2;
-
-                        // une vraie nouvelle note vient d'une attaque (médiator), d'un bend / slide / hammer-on
-                        // proche, ou d'une hauteur stable 40 ms pendant que la corde sonne encore fort.
-                        // Le ronflement secteur et la fin de note qui s'éteint ne remplacent jamais la note jouée.
-                        // une attaque ne compte que si la note qui suit dépasse franchement le bruit de fond
-                        // (le clic d'une corde qu'on étouffe ne doit pas « lancer » le ronflement)
-                        const bool candLoud    = candSince < peakWindow && candPeak > 8.0 * noiseFloor + 0.002
-                                                 && env > 0.25 * candPeak;
-                        const bool recentOnset = candLoud || sinceOnsetS < onsetValid;
-                        const bool nearMove    = haveNote && dist <= 2.6 && env > 0.05 * notePeak;
-                        const bool stillStrong = notePeak > 0.0 && env > 0.15 * notePeak && pendingCount >= stableHops;
-                        // attaque douce (swell au volume, doigts) : niveau qui MONTE, bien au-dessus du bruit de fond
-                        const bool softStart   = warmup == 0 && env > 8.0 * noiseFloor + 0.002 && env > 1.4 * envLag
-                                                 && pendingCount >= stableHops;
-                        if (! (recentOnset || nearMove || stillStrong || softStart)) accept = false;
-                        else if (candLoud) notePeak = candPeak;   // nouvelle note : nouvelle crête
-                        else if (softStart && ! recentOnset && ! stillStrong) { sinceOnsetS = 0; candSince = peakWindow; notePeak = env; }
-                    }
-                    else pendingCount = 0;
-
-                    if (accept)
-                    {
-                        if (jump) vibDepthRamp = 0.0;               // nouvelle note : le vibrato repart doucement
-                        if (! haveNote) curMidi = m;                // première note : pas de glissando depuis nulle part
-                        targetMidi = m;
-                        haveNote = true;
+                        // filtre position + vitesse : suit la main sans traîner, puis compense le retard de la mesure
+                        const double dt = std::max (1.0e-3, gestAge);
+                        const double r = (double) tracker.rawMidi() - (gestPos + gestSlope * dt);
+                        gestPos += gestSlope * dt + 0.55 * r;
+                        gestSlope = std::clamp (gestSlope + 0.22 * r / dt, -160.0, 160.0);
+                        // même note rejouée : la position mesurée fait foi, sans élan
+                        if (ev == PitchTracker::SameNote) { gestPos = m; gestSlope *= 0.5; }
+                        gestAge = 0.0;
                     }
                 }
+                else
+                {
+                    // nouvelle note (coup de médiator, hammer-on, pull-off, glissé) : GLIDE
+                    if (! haveNote) curMidi = m;                         // première note : pas de glissando depuis nulle part
+                    else if (std::abs (m - targetMidi) > 0.6) vibDepthRamp = 0.0;   // le vibrato repart doucement
+                    targetMidi = m;
+                    haveNote = true;
+                    gestureReset (m);
+                    if (ev == PitchTracker::NewLegato && notePeak < env) notePeak = env;
+                }
+                quietSamples = 0;
             }
+            // longue pause : la prochaine note repart sans référence (attaque douce au volume comprise)
+            if (! p.hold && voiceAmp < 0.002 && env < 2.0 * noiseFloor + 1.0e-4) { if (++quietSamples == (int) (0.5 * sr)) tracker.forget(); }
+            else if (voiceAmp >= 0.002) quietSamples = 0;
 
             // --- niveau de la voix ---
             double ampTarget;
@@ -499,11 +276,24 @@ public:
             voiceAmp = ampTarget > voiceAmp ? ampAtt * voiceAmp + (1.0 - ampAtt) * ampTarget
                                             : ampRel * voiceAmp + (1.0 - ampRel) * ampTarget;
 
+            // --- geste de la main (tiré, vibrato, tige) : avance de la mesure sur la main, sans dépasser 1 demi-ton ---
+            if (haveNote && ! p.hold)
+            {
+                gestAge += 1.0 / sr;
+                const double mv = std::clamp ((std::abs (gestSlope) - 2.5) / 5.0, 0.0, 1.0);
+                gestMotion = std::max (mv, gestMotion - 1.0 / (0.12 * sr));
+                const double lead = std::clamp (gestSlope * std::min (gestAge + kGestLead, 0.030), -1.0, 1.0);
+                const double est = gestPos + lead * gestMotion;
+                const double d = est - gestOut;
+                gestOut = est;
+                curMidi += d; targetMidi += d;
+            }
+
             // --- hauteur : note + octave + pédale, puis glide ---
-            expSmooth = expCoef * expSmooth + (1.0 - expCoef) * bendTarget;
+            expSmooth = gExp.next();
             // le glide suit la note jouée ; l'octave a son propre lissage rapide
             curMidi = glideCoef * curMidi + (1.0 - glideCoef) * targetMidi;
-            octSm   = octCoef * octSm + (1.0 - octCoef) * (double) p.octaveSemis;
+            octSm   = gOct.next();
 
             // --- vibrato humanisé (vitesse et profondeur qui respirent) ---
             rateJit  = 0.9995 * rateJit  + 0.025 * rng.next();
@@ -519,7 +309,8 @@ public:
             driftB = 0.9995  * driftB + 0.0005  * driftA;
             const double drift = driftB * 10.0;   // ~±3 cents
 
-            const double m  = curMidi + octSm + expSmooth + vib + drift;
+            pitchSm += (curMidi - pitchSm) * pitchK;         // pas de marches de 4 ms pendant un tiré
+            const double m  = pitchSm + octSm + expSmooth + vib + drift;
             const double hz = std::clamp (midiToHz (m), 20.0, sr * 0.45);
 
             // --- oscillateur additif sans repliement ---
@@ -550,10 +341,12 @@ public:
             out[i] = (float) (x * gd + v * gv);
         }
 
-        displayMidi  = curMidi + octSm + expSmooth;
+        displayMidi  = pitchSm + octSm + expSmooth;
         displayAmp   = voiceAmp;
         noteDetected = haveNote && voiceAmp > 0.01;
     }
+
+    void gestureReset (double m) { gestPos = gestOut = m; gestSlope = 0.0; gestAge = 0.0; gestMotion = 0.0; }
 
     // infos pour l'interface
     double displayMidi = 57.0, displayAmp = 0.0;
@@ -593,8 +386,11 @@ private:
 
     double phase = 0.0, curMidi = 57.0, targetMidi = 57.0;
     bool haveNote = false, wasHold = false;
-    double pendingMidi = 0.0; int pendingCount = 0;
-    int sinceOnsetS = 1 << 30, peakWindow = 2400, onsetValid = 28800, stableHops = 14;
+    int peakWindow = 2400, gateTick = 0, quietSamples = 0;
+    float gateDb = -54.0f;
+    double pitchSm = 57.0, pitchK = 0.004;
+    static constexpr double kGestLead = 0.006;           // avance donnee a la mesure pendant un geste (s)
+    double gestPos = 57.0, gestOut = 57.0, gestSlope = 0.0, gestAge = 0.0, gestMotion = 0.0;
     double notePeak = 0.0, noiseFloor = 1.0, floorC = 0.0, envLag = 0.0, lagC = 0.0, candPeak = 0.0;
     int candSince = 1 << 30, warmup = 0;
     double env = 0.0, voiceAmp = 0.0, heldAmp = 0.0;
@@ -602,6 +398,7 @@ private:
     double expSmooth = 0.0, expCoef = 0.0, octSm = 0.0, octCoef = 0.0, vibSm = 0.0, vibCoef = 0.0;
     double vibPhase = 0.0, vibDepthRamp = 0.0, rateJit = 0.0, depthJit = 0.0;
     double driftA = 0.0, driftB = 0.0;
+    GestureSmoother gExp, gOct;                         // pédale de hauteur, octave (levier ou pédale)
     double blendSm = 0.7, blendCoef = 0.0;
     Rng rng;
 };

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(Fantomine VERSION 2.2.2 LANGUAGES C CXX)
+project(Fantomine VERSION 2.3.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -11,13 +11,20 @@ set(CMAKE_OSX_DEPLOYMENT_TARGET "10.13" CACHE STRING "")
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 include(FetchContent)
+# JUCE : dossier local (-DJUCE_LOCAL_PATH=... ou -DJUCE_DIR=..., ou dossier JUCE a cote de ce fichier), sinon telechargement
+# de l'archive 9.0.4 (sans git)
+if(NOT DEFINED JUCE_LOCAL_PATH AND DEFINED JUCE_DIR)
+    set(JUCE_LOCAL_PATH ${JUCE_DIR})
+endif()
+if(NOT DEFINED JUCE_LOCAL_PATH AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/JUCE/CMakeLists.txt)
+    set(JUCE_LOCAL_PATH ${CMAKE_CURRENT_SOURCE_DIR}/JUCE)
+endif()
 if(DEFINED JUCE_LOCAL_PATH)
     add_subdirectory(${JUCE_LOCAL_PATH} JUCE)
 else()
     FetchContent_Declare(JUCE
-        GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
-        GIT_TAG 9.0.4
-        GIT_SHALLOW TRUE)
+        URL https://github.com/juce-framework/JUCE/archive/refs/tags/9.0.4.zip
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
     FetchContent_MakeAvailable(JUCE)
 endif()
 

@@ -7,6 +7,7 @@
 
 //==============================================================================
 // NINE HANDS | DSP : tronc commun des menus clic droit et de la taille de fenetre (fichier commun, nov. 2026).
+//
 // Taille de fenetre :
 //  - trois tailles au menu (60 / 75 / 100 % sur les pedales), la taille par defaut des nouvelles fenetres est
 //    choisie dans « Default size » (settings.xml, commun a toutes les instances du plugin) ;
@@ -16,6 +17,7 @@
 //  - « (default) » suit la taille par defaut choisie ;
 //  - la fenetre ne descend jamais sous 60 % (fenetre du DAW comprise, voir WindowMinSize) et monte a la main
 //    jusqu'a 150 % (coin de redimensionnement, proportions fixes).
+//
 // Menus : identifiants reserves 7000-7099 (aucune pedale ne les utilise).
 //==============================================================================
 namespace NineHandsWindow

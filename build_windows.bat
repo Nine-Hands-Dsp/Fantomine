@@ -28,7 +28,11 @@ if defined JUCEOPT (echo JUCE local : %JUCEOPT%) else (echo JUCE sera telecharge
 echo.
 echo === Configuration ===
 cmake -S . -B build -A x64 %JUCEOPT%
-if errorlevel 1 goto :fail
+if errorlevel 1 (
+  REM configuration ratee : on efface le telechargement de JUCE incomplet pour repartir proprement la prochaine fois
+  if exist "build\_deps\juce-subbuild" rmdir /s /q "build\_deps\juce-subbuild"
+  goto :fail
+)
 
 echo.
 echo === Compilation (Release) ===

@@ -1,5 +1,32 @@
 # Fantomine - historique des modifications
 
+## 2.3.0 (24 déc. 2026)
+
+Suivi de note
+- Nouveau suivi de hauteur : plus de sauts d'octave ni de fausses notes au moment de l'attaque, quand l'ancienne note sonne encore sous la nouvelle, ni en fin de note.
+- Accordages graves : suivi jusqu'au Do1 ; riffs rapides sur une 7 cordes suivis sans erreur.
+- Une note jouée sans coup de médiator (hammer-on, pull-off, glissé) est reconnue sans être confondue avec son octave.
+- Quand la hauteur n'est pas sûre, la voix garde sa note au lieu de chanter une fausse note.
+
+Tirés, vibrato, tige de vibrato
+- Tirés et vibrato des doigts suivis en continu, sans GLIDE : la voix colle au geste.
+- Tige de vibrato pendant la tenue de la note : suivie jusqu'à la fin du son, plongeons d'une octave compris ; un coup de tige n'est plus pris pour une nouvelle note.
+- La voix anticipe le mouvement de la main : elle n'est plus en retard sur un vibrato large.
+- Ronflette d'un micro simple bobinage : elle ne fige plus la voix pendant un vibrato en fin de note.
+
+Trémolo au médiator
+- Rejouer la même note pendant son sustain ne relance plus la note : ni glissando, ni vibrato qui repart de zéro.
+- Trémolo avec tiré : la voix suit la hauteur à chaque coup.
+
+MIDI et pédales
+- Un CC agit tout de suite sur le son, à l'endroit exact où il arrive, aussi pendant un rendu hors ligne du DAW.
+- Pédales PITCH et OCTAVE : course réelle apprise automatiquement (0 et 100 % atteints même si la pédale n'envoie pas 0 à 127), mouvement sans paliers. Clic droit > Settings > « Reset pitch pedal range » / « Reset octave pedal range ».
+- Les réglages de la pédale d'octave s'appellent désormais « Octave Pedal » et « Octave Pedal Range » dans le DAW ; dans un projet existant, sa plage revient à « -1 > +1 oct ».
+
+Interface
+- Potards nets : plus de flou de mouvement.
+- Ligne d'état : elle remplace le nom du preset sans superposer les deux textes.
+
 ## 2.2.2 (20 déc. 2026)
 - Nom de fabricant « Nine Hands DSP » au lieu de « NINE HANDS | DSP » : REAPER range désormais le plugin dans le dossier « Nine Hands DSP » (il coupait l'ancien nom au « | » et affichait « NINE HANDS »). Les projets existants retrouvent le plugin normalement.
 

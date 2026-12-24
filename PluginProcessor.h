@@ -64,6 +64,10 @@ public:
     static const char* getTargetName (int t);
     void assignCC (int target, int cc);          // target 0..4 ou kLearnFootswitch ; retire ce CC des autres cibles
     static float shapePedal (float e, bool bipolar);
+    // course réelle des pédales d'expression (0 = PITCH, 1 = OCTAVE), apprise automatiquement
+    std::atomic<float> pedalMin[2] { { 1.0f }, { 1.0f } }, pedalMax[2] { { 0.0f }, { 0.0f } };
+    void resetPedalRange (int which) { pedalMin[which].store (1.0f); pedalMax[which].store (0.0f); }
+    juce::String pedalRangeText (int which) const;
     std::array<std::atomic<int>, kNumTargets> targetCC { { { -1 }, { -1 }, { -1 }, { -1 }, { -1 }, { -1 }, { -1 }, { -1 }, { -1 } } };  // -1 = non assigné
     std::atomic<int>  pendingProgram { -1 };     // Program Change recu (thread audio), applique par le timer
     std::atomic<bool> midiFsLatching { false };  // footswitch MIDI : true = latching (127 = on / 0 = off), false = appui / relache (bascule a chaque appui)
@@ -99,7 +103,13 @@ public:
 
 private:
     void parameterChanged (const juce::String& id, float newValue) override;
-    void handleMidi (const juce::MidiBuffer& midi, int numSamples);
+    void handleMidiMessage (const juce::MidiMessage& m);
+    void renderSegment (const float* in, float* out, int len);
+    // CC -> réglage : valeur jouée tout de suite par le son, avant que le DAW n'ait reçu la nouvelle valeur
+    void setLive (int qi, float plain);
+    float effective (int qi, const std::atomic<float>* raw);
+    const std::atomic<float>* queuedRaw (int qi) const;
+    float mapPedal (int which, float raw);
     void applyValues (float glide, float range, float tone, float vib, float speed,
                       float blend, int octave, int pedalMode);
     juce::File getUserPresetFile() const;
@@ -138,6 +148,8 @@ private:
     float queuedOrCurrent (const char* id, const std::atomic<float>* current) const;
     std::atomic<float> pendingValue[kNumQueued];
     std::atomic<bool>  pendingSet[kNumQueued];
+    bool  liveOn[kNumQueued] {};                 // thread audio seulement
+    float liveVal[kNumQueued] {}, liveSeen[kNumQueued] {};
 
     // bypass en fondu
     juce::SmoothedValue<float> wetGain;

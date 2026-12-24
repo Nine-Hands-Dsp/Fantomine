@@ -1,4 +1,4 @@
-FANTOMINE v2.2.0 (NINE HANDS | DSP) - compilation locale
+FANTOMINE v2.3.0 (NINE HANDS | DSP) - compilation locale
 =========================================================
 
 Ce dossier contient tout le code et les images du plugin. Il suffit de lancer
@@ -23,7 +23,7 @@ MACOS
 
 JUCE
 ----
-La bibliotheque JUCE 9.0.4 est telechargee automatiquement la premiere fois
+La bibliotheque JUCE 9.0.4 est telechargee automatiquement la premiere fois (archive zip, git inutile)
 (depuis github.com/juce-framework/JUCE, aucun compte GitHub necessaire).
 Pour compiler sans Internet : placez un dossier JUCE (version 9.0.4) a cote
 de ce dossier ou dedans ; les scripts l'utilisent alors automatiquement.

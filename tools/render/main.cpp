@@ -154,7 +154,7 @@ int main (int argc, char** argv)
                   { "Plugin size", false, true }, { "Glow (halo of the lights)", false, true }, { "", true },
                   { "Factory presets", false, true }, { "MIDI", false, true } }, 0);
         render ("fm_menu_midi", "MIDI", "MIDI Learn only, no default CC", NineHandsMenu::icoMidi,
-                { { "Learn: PITCH (bend)  (not assigned)" }, { "Learn: OCTAVE (not assigned)" }, { "Learn: VIBRATO  (not assigned)" },
+                { { "Learn: PITCH (bend)  (not assigned)" }, { "Learn: OCTAVE (pedal)  (not assigned)" }, { "Learn: VIBRATO  (not assigned)" },
                   { "Footswitch  (not assigned)", false, true }, { "", true }, { "Clear all MIDI assignments" }, { "", true },
                   { "MIDI pedals inverted (heel / toe)", false, false, true } }, 0);
     }
