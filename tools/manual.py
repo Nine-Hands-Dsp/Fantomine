@@ -186,8 +186,8 @@ f += [P("1. Présentation", "h1"),
       P("<b>Trajet du signal.</b> Guitare (stéréo sommée en mono) &gt; suivi de note &gt; voix (glide, vibrato, tone) &gt; niveau qui suit votre jeu "
         "&gt; BLEND avec la guitare directe, qui passe toujours en parallèle sans aucun retard. Hauteur et octave sont lissées : jamais d'escalier, même "
         "avec une pédale 7 bits. Monophonique comme le vrai instrument : sur un accord, la voix suit la note la plus forte, en général la plus grave."),
-      P("La version 2 redessine entièrement la pédale : façade violette au grand format, titre néon qui s'allume, potards animés (repère lumineux, "
-        "flou de mouvement), levier, LED, footswitch et jacks photographiés, sérigraphie vectorielle nette à toutes les tailles, barre de presets sous "
+      P("La version 2 redessine entièrement la pédale : façade violette au grand format, titre néon qui s'allume, potards animés (repère lumineux), "
+        "levier, LED, footswitch et jacks photographiés, sérigraphie vectorielle nette à toutes les tailles, barre de presets sous "
         "la LED, halos lumineux réglables (<b>Glow</b>) et menus du clic droit au style NINE HANDS | DSP."),
       P("2. Installation", "h1")]
 f += bullets(["<b>Windows</b> : téléchargez <b>Fantomine-VST3-Windows.zip</b> (page Releases du dépôt GitHub Nine-Hands-Dsp/Fantomine), "
@@ -247,7 +247,7 @@ f += [P("Utiliser les potards", "h2")]
 f += bullets(["Tirez vers le haut ou le bas (<b>Maj</b> = 5 fois plus fin), ou utilisez la molette ; <b>double-clic</b> = valeur par défaut. "
               "La ligne d'état affiche la valeur exacte (<i>GLIDE 35 %</i>, <i>SPEED 4.9 Hz</i>, <i>RANGE ±12 st</i>).",
               "Le repère s'allume en menthe quand la pédale est active et s'éteint en bypass. Chapeau, couronne crantée, repère et ombre tournent ensemble, "
-              "avec un léger flou de mouvement quand le potard tourne vite (automation, pédale) ; les reflets restent fixes.",
+              "au même angle et toujours nets ; les reflets restent fixes.",
               "<b>Clic droit sur un potard</b> : son MIDI Learn (section 6)."])
 
 f += [P("Levier OCTAVE et pédale d'octave", "h2"),
@@ -309,6 +309,9 @@ f += bullets(["<b>Clic droit sur une commande</b> : un potard, le levier OCTAVE,
               "<i>&lt;NOM&gt; = CC n</i>.",
               "<b>Clic droit ailleurs &gt; MIDI</b> : <b>Learn</b> de chaque commande avec son CC actuel, sous-menu <b>Footswitch</b> (MIDI Learn, "
               "Clear, CC 64 ou CC 80 en un clic), <b>Clear all MIDI assignments</b> et <b>MIDI pedals inverted (heel / toe)</b>.",
+              "<b>Course des pédales</b> : Fantomine apprend la course réelle des pédales PITCH et OCTAVE dès que vous les bougez (0 et 100 % "
+              "atteints même si la pédale n'envoie pas 0 à 127). Après un changement de pédale : clic droit &gt; Settings &gt; <b>Reset pitch pedal range</b> "
+              "ou <b>Reset octave pedal range</b>, puis bougez la pédale d'une butée à l'autre. Un CC agit tout de suite sur le son, aussi en rendu hors ligne.",
               "<b>MIDI pedals inverted</b> est coché par défaut et inverse seulement les pédales PITCH et OCTAVE ; décochez-le si talon et pointe sont "
               "inversés avec votre pédale. Les premiers 4 % de course au talon (et 4 % autour du centre en BIPOLAR) sont une zone morte.",
               "Tout est aussi automatisable depuis le DAW : Glide, Range, Tone, Vibrato, Speed, Blend, Octave, Octave Pedal, Octave Pedal Range, Pedal Mode, "
@@ -350,9 +353,13 @@ f += bullets(["Dans Reaper, placez Fantomine <b>avant le simulateur d'ampli</b> 
               "vintage. Sur un canal clair avec BLEND sur VOICE, vous obtenez le thérémine le plus pur ; une longue réverbe à plaque ou un écho à bande "
               "après, c'est le son classique.",
               "<b>Suivi de note</b> : micro manche, tonalité un peu fermée, entrée propre (drive après), une note à la fois.",
-              "<b>7 cordes et accordages graves</b> : le suivi descend jusqu'à environ 33 Hz, une 7 cordes accordée en Sol (49 Hz) est suivie avec "
+              "<b>7 cordes et accordages graves</b> : le suivi descend jusqu'au Do1 (environ 32 Hz), une 7 cordes accordée en Sol (49 Hz) est suivie avec "
               "précision. Sur les notes les plus graves, mettez OCTAVE sur +1 pour chanter dans le vrai registre du thérémine, ou un peu plus de GLIDE "
               "pour masquer le temps de détection.",
+              "<b>Tirés, vibrato et tige</b> : la voix suit le geste en continu pendant toute la tenue de la note, sans GLIDE (le GLIDE ne sert "
+              "qu'aux changements de note). Un coup de tige, même un plongeon d'une octave, n'est pas pris pour une nouvelle note.",
+              "<b>Trémolo au médiator</b> : rejouer la même note pendant son sustain ne relance pas la voix (ni glissando, ni vibrato qui repart) ; "
+              "un tiré pendant le trémolo est suivi.",
               "<b>Mélodies à la pédale</b> : tenez une note (ou HOLD), RANGE ±12 en BIPOLAR, jouez la mélodie au pied en regardant la note à l'écran. "
               "BLEND sur une pédale = pédale de volume du fantôme."], "tip")
 ts = [["Problème", "Solution"],
@@ -367,7 +374,7 @@ f += [KeepTogether([P("Dépannage", "h2"), table(ts, [48 * mm, W - 48 * mm])])]
 tech = [["Format", "VST3 - Windows 64 bits, macOS universel (Apple Silicon + Intel) - NINE HANDS | DSP, Fx | Pitch Shift, entrée MIDI"],
         ["Canaux", "entrée mono ou stéréo (sommée), sortie mono ou stéréo"],
         ["Latence", "aucune sur la guitare directe ; la voix réagit en quelques dizaines de millisecondes"],
-        ["Suivi de note", "monophonique, d'environ 33 Hz à 1,4 kHz, analyse toutes les 5 ms"],
+        ["Suivi de note", "monophonique, continu (tirés, vibrato, tige suivis jusqu'à la fin de la note), d'environ 32 Hz à 1,45 kHz, analyse toutes les 4 ms"],
         ["Voix", "oscillateur additif sans repliement, 12 harmoniques, formant vocal, vibrato humanisé, lente dérive hétérodyne"],
         ["Pédale de hauteur", "±1 à ±24 demi-tons, UP / DOWN / BIPOLAR, CC 7 ou 14 bits"],
         ["Octave", "−1 / 0 / +1, ou pédale d'octave continue (3 plages)"],
