@@ -1,7 +1,5 @@
 #include "PluginEditor.h"
 #include "BinaryData.h"
-#include "WigaWindowSize.h"
-#include "NineHandsGlow.h"
 
 using namespace juce;
 using P = FantomineAudioProcessor;
@@ -93,7 +91,6 @@ FantomineAudioProcessorEditor::FantomineAudioProcessorEditor (FantomineAudioProc
     L.markerGlow = png (BinaryData::knob_marker_glow_png, BinaryData::knob_marker_glow_pngSize);
     nh::Knob::Style st;
     st.hitRadius = layout::knobR * 1.05f / layout::knobLayer;
-    st.blurMax = 0.0f;                       // potards nets : aucun flou de mouvement
     for (int i = 0; i < 6; ++i)
     {
         knobs[(size_t) i] = std::make_unique<nh::Knob> (*proc.apvts.getParameter (knobIds[i]), L, st);
@@ -128,7 +125,7 @@ FantomineAudioProcessorEditor::FantomineAudioProcessorEditor (FantomineAudioProc
     lastOctave = choice (proc, "octave"); lastMode = choice (proc, "pedalMode"); lastWRange = choice (proc, "octavePedalRange");
     lastBypass = ! on; lastHold = flag (proc, "hold"); lastInvert = flag (proc, "invert");
     lastExp = proc.apvts.getRawParameterValue ("expression")->load();
-    lastPresetName = proc.getCurrentPresetName();
+    lastPresetCounter = proc.presetCounter.load();
     presetText = presetLine();
     lastTickMs = Time::getMillisecondCounterHiRes();
     startTimerHz (30);
@@ -233,7 +230,7 @@ void FantomineAudioProcessorEditor::settleForCapture()
     octAnim = proc.shiftActive.load() ? jlimit (0.0f, 2.0f, proc.uiOctave.load() + 1.0f) : (float) choice (proc, "octave");
     ampSm = proc.uiAmp.load(); midiSm = proc.uiMidi.load(); expSm = proc.uiExpression.load();
     presetText = presetLine();
-    statusAlpha = Time::getMillisecondCounterHiRes() < statusUntil ? 1.0f : 0.0f;
+    statusAlpha = Time::getMillisecondCounterHiRes() < statusUntil && statusText.isNotEmpty() ? 1.0f : 0.0f;
     for (auto& kn : knobs) { kn->setLight (power); kn->setGlow (glow); kn->settle(); }
     repaint();
 }
@@ -274,9 +271,7 @@ void FantomineAudioProcessorEditor::buildPrint()
 //==============================================================================
 juce::String FantomineAudioProcessorEditor::presetLine() const
 {
-    auto n = proc.getCurrentPresetName();
-    if (proc.presetDirty.load()) n << " *";
-    return n;
+    return proc.presets.line (proc.currentPreset.load(), proc.getNumPrograms(), [] (int i) { return P::getFactoryPresets()[(size_t) i].name; });
 }
 
 void FantomineAudioProcessorEditor::flash (const String& t, double seconds)
@@ -315,6 +310,7 @@ void FantomineAudioProcessorEditor::timerCallback()
     lastTickMs = now;
     if (getPeer() != lastPeer || now - lastRendererCheckMs > 1000.0) { lastRendererCheckMs = now; useSoftwareRenderer(); }
     hostLock.track (*this);
+    sizeKeeper.tick (*this, getHeight(), [this] { return sizeHeight (NineHandsWindow::openIndex (JucePlugin_Name, proc.uiScaleIdx.load(), numSizes)); }, [this] (int h) { setWindowHeight (h); });
     if (resizeSettle > 0 && --resizeSettle == 0) rebuildCaches();
     else if (resizeSettle == 0 && now - lastScaleCheckMs > 250.0)
     {
@@ -334,9 +330,10 @@ void FantomineAudioProcessorEditor::timerCallback()
     }
 
     // ---- reglages qui changent (souris, automation, MIDI) -> ligne d'etat ; chargement de preset -> barre seulement
-    const auto pn = proc.getCurrentPresetName();
-    const bool presetLoaded = pn != lastPresetName || (! proc.presetDirty.load() && dPresetText.endsWith (" *"));
-    lastPresetName = pn;
+    const int pc = proc.presetCounter.load();
+    const bool presetLoaded = pc != lastPresetCounter;
+    lastPresetCounter = pc;
+    if (presetLoaded) statusUntil = 0.0;                          // preset charge : son nom tout de suite
     for (int i = 0; i < 6; ++i)
     {
         const float v = proc.apvts.getRawParameterValue (knobIds[i])->load();
@@ -373,8 +370,7 @@ void FantomineAudioProcessorEditor::timerCallback()
         flash (String (P::getTargetName (learned)) + " = CC " + String (cc));
     }
 
-    const float st = now < statusUntil ? 1.0f : 0.0f;
-    statusAlpha = st;                        // la ligne d'etat remplace le nom du preset, sans fondu croise (jamais les deux textes)
+    statusAlpha = now < statusUntil && statusText.isNotEmpty() ? 1.0f : 0.0f;       // la ligne d'etat remplace le nom du preset (sans fondu, jamais d'ecran vide) ; les fleches restent
     presetText = presetLine();
 
     // ---- lumieres : extinction rapide, allumage plus doux, petit scintillement du neon a l'allumage
@@ -617,28 +613,22 @@ void FantomineAudioProcessorEditor::drawBar (Graphics& g)
     g.fillRoundedRectangle (r.expanded (1.5f), r.getHeight() * 0.5f + 1.5f);
     g.setColour (barFill);
     g.fillRoundedRectangle (r, r.getHeight() * 0.5f);
-    g.setColour (barEdge.brighter (barHot && statusAlpha <= 0.0f ? 0.6f : 0.0f));
+    g.setColour (barEdge.brighter (barHot ? 0.6f : 0.0f));
     g.drawRoundedRectangle (r.reduced (0.3f), r.getHeight() * 0.5f, 0.6f);
     g.setFont (Font (FontOptions (mediumFace).withPointHeight (layout::presetFont)));
-    if (statusAlpha > 0.0f)
-    {
-        g.setColour (barInk.withAlpha (statusAlpha));
-        g.drawFittedText (statusText, r.reduced (r.getHeight() * 0.5f, 0.0f).toNearestInt(), Justification::centred, 1, 0.6f);
-    }
-    const float a = 1.0f - statusAlpha;
-    if (a <= 0.0f) return;
     auto arrow = [&] (Rectangle<float> ar, bool left, bool hot)
     {
         Path p; const auto c = ar.getCentre(); const float sz = 5.5f;
         if (left) p.addTriangle (c.x + sz * 0.6f, c.y - sz, c.x + sz * 0.6f, c.y + sz, c.x - sz * 0.9f, c.y);
         else      p.addTriangle (c.x - sz * 0.6f, c.y - sz, c.x - sz * 0.6f, c.y + sz, c.x + sz * 0.9f, c.y);
-        g.setColour (barInk.withAlpha ((hot ? 1.0f : 0.6f) * a));
+        g.setColour (barInk.withAlpha (hot ? 1.0f : 0.6f));
         g.fillPath (p);
     };
     arrow (r.withWidth (arrowW), true, hover == Hit::presetPrev);
     arrow (r.withTrimmedLeft (r.getWidth() - arrowW), false, hover == Hit::presetNext);
-    g.setColour (barInk.withAlpha ((hover == Hit::presetName ? 1.0f : 0.92f) * a));
-    g.drawFittedText (presetText, r.reduced (arrowW, 0.0f).toNearestInt(), Justification::centred, 1, 0.7f);
+    const bool status = statusAlpha > 0.0f;                    // la ligne d'etat remplace le nom du preset entre les fleches
+    g.setColour (barInk.withAlpha (status ? 1.0f : hover == Hit::presetName ? 1.0f : 0.92f));
+    g.drawFittedText (status ? statusText : presetText, r.reduced (arrowW, 0.0f).toNearestInt(), Justification::centred, 1, 0.6f);
 }
 
 //==============================================================================
@@ -696,11 +686,7 @@ void FantomineAudioProcessorEditor::mouseDown (const MouseEvent& e)
                          : h == Hit::mode ? P::kPedalMode : (h == Hit::exp || h == Hit::screen) ? P::kPitch : -1);
         return;
     }
-    if (statusAlpha > 0.0f && layout::presetRect.contains (u))
-    {   // la ligne d'etat ne bloque pas : un clic fait revenir la barre de presets
-        statusUntil = 0.0;
-        return;
-    }
+    if (layout::presetRect.contains (u)) statusUntil = 0.0;       // la ligne d'etat ne bloque pas les clics
     dragging = Hit::none;
     switch (h)
     {
@@ -755,9 +741,11 @@ void FantomineAudioProcessorEditor::mouseWheelMove (const MouseEvent& e, const M
 //==============================================================================
 void FantomineAudioProcessorEditor::stepPreset (int delta)
 {
-    const int n = proc.getNumPrograms();
-    proc.setCurrentProgram ((proc.getCurrentProgram() + delta + n) % n);
-    proc.updateHostDisplay (AudioProcessor::ChangeDetails().withProgramChanged (true));
+    userPresets.step (delta, proc.currentPreset.load(), proc.getNumPrograms(), [this] (int i)
+    {
+        proc.setCurrentProgram (i);
+        proc.updateHostDisplay (AudioProcessor::ChangeDetails().withProgramChanged (true));
+    });
 }
 
 void FantomineAudioProcessorEditor::showPresetMenu()
@@ -765,34 +753,23 @@ void FantomineAudioProcessorEditor::showPresetMenu()
     PopupMenu m;
     m.setLookAndFeel (&menuLnf);
     NineHandsMenu::addHeader (m, menuLnf.f, NineHandsMenu::icoPreset, menuAccent, "Presets", presetLine());
-    m.addSectionHeader ("Factory presets");
+    m.addSectionHeader ("Factory Presets");
     const auto& fp = P::getFactoryPresets();
     for (int i = 0; i < (int) fp.size(); ++i)
-        m.addItem (100 + i, String (i + 1) + ". " + fp[(size_t) i].name, true,
-                   proc.getCurrentProgram() == i && proc.getCurrentPresetName() == fp[(size_t) i].name);
+        NineHandsMenu::addItem (m, 100 + i, String (i + 1) + ". " + fp[(size_t) i].name, NineHandsMenu::icoDot, true, proc.currentPreset.load() == i);
     m.addSeparator();
-    PopupMenu load, save;
-    for (int s = 1; s <= 9; ++s)
-    {
-        const bool used = proc.isUserSlotUsed (s);
-        load.addItem (200 + s, "User " + String (s) + (used ? "  " + proc.getUserSlotName (s) : String ("  (empty)")), used);
-        save.addItem (300 + s, "User " + String (s) + (used ? "  " + proc.getUserSlotName (s) + "  (overwrite)" : String()));
-    }
-    m.addSubMenu ("Load user preset", load);
-    m.addSubMenu ("Save user preset", save);
+    userPresets.add (m, proc.currentPreset.load());
     const auto area = layout::presetRect.transformedBy (AffineTransform::scale (k())).getSmallestIntegerContainer();
-    m.showMenuAsync (PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (area)),
+    m.showMenuAsync (NineHandsWindow::centredOn (m, menuLnf, localAreaToGlobal (area)),
         [safe = Component::SafePointer<FantomineAudioProcessorEditor> (this)] (int r)
         {
-            if (safe == nullptr || r == 0) return;
+            if (safe == nullptr || r == 0 || safe->userPresets.handle (r)) return;
             auto& pr = safe->proc;
             if (r >= 100 && r < 200)
             {
                 pr.setCurrentProgram (r - 100);
                 pr.updateHostDisplay (AudioProcessor::ChangeDetails().withProgramChanged (true));
             }
-            else if (r > 200 && r < 300) pr.loadUserPreset (r - 200);
-            else if (r > 300 && r < 400) { pr.saveUserPreset (r - 300); safe->flash ("Saved  User " + String (r - 300)); }
         });
 }
 
@@ -805,7 +782,7 @@ PopupMenu FantomineAudioProcessorEditor::buildContextMenu (int focus)
     PopupMenu menu;
     menu.setLookAndFeel (&menuLnf);
     auto ccOf = [this] (int t) { return t == P::kLearnFootswitch ? proc.footswitchCC.load() : proc.targetCC[(size_t) t].load(); };
-    auto ccText = [] (int cc) { return cc >= 0 ? "CC " + String (cc) : String ("not assigned"); };
+    auto ccText = [] (int cc) { return cc >= 0 ? "CC " + String (cc) : String ("Not Assigned"); };
     const int lt = proc.learnTarget.load();
 
     if (focus >= 0)
@@ -814,45 +791,38 @@ PopupMenu FantomineAudioProcessorEditor::buildContextMenu (int focus)
         const String title = name.substring (0, 1).toUpperCase() + name.substring (1);
         const int ico = focus == P::kLearnFootswitch ? icoPedal : focus == P::kOctave ? icoSwitch
                       : (focus == P::kPitch || focus == P::kPedalMode) ? icoMidi : icoKnob;
-        addHeader (menu, menuLnf.f, ico, menuAccent, focus == P::kPitch ? String ("Pitch pedal") : title, "MIDI: " + ccText (ccOf (focus)));
+        addHeader (menu, menuLnf.f, ico, menuAccent, focus == P::kPitch ? String ("Pitch Pedal") : title, "MIDI: " + ccText (ccOf (focus)));
         const int learnId = focus == P::kLearnFootswitch ? 30 : 1000 + focus * 10;
         const int clearId = focus == P::kLearnFootswitch ? 31 : 1001 + focus * 10;
         menu.addItem (learnId, "MIDI Learn: " + title, true, lt == focus);
         menu.addItem (clearId, "Clear MIDI: " + title, ccOf (focus) >= 0);
-        menu.addItem (1200, "Cancel MIDI learn", lt >= 0);
+        menu.addItem (1200, "Cancel MIDI Learn", lt >= 0);
         return menu;
     }
-    addHeader (menu, menuLnf.f, icoPedal, menuAccent, "Fantomine", "Theremin voice  v" + String (JucePlugin_VersionString));
+    addHeader (menu, menuLnf.f, icoPedal, menuAccent, "Fantomine", "Theremin Voice  v" + String (JucePlugin_VersionString));
 
-    PopupMenu factory, load, save;
+    PopupMenu factory;
     const auto& fp = P::getFactoryPresets();
     for (int i = 0; i < (int) fp.size(); ++i)
         NineHandsMenu::addItem (factory, 100 + i, String (i + 1) + ". " + fp[(size_t) i].name, icoDot, true,
-                         proc.getCurrentProgram() == i && proc.getCurrentPresetName() == fp[(size_t) i].name);
-    for (int s = 1; s <= 9; ++s)
-    {
-        const bool used = proc.isUserSlotUsed (s);
-        load.addItem (200 + s, "User " + String (s) + (used ? " : " + proc.getUserSlotName (s) : String ("  (empty)")), used);
-        save.addItem (300 + s, "User " + String (s) + (used ? " : " + proc.getUserSlotName (s) + "  (overwrite)" : String()));
-    }
-    menu.addSubMenu ("Factory presets", factory);
-    menu.addSubMenu ("Load user preset", load);
-    menu.addSubMenu ("Save user preset", save);
+                         proc.currentPreset.load() == i);
+    menu.addSubMenu ("Factory Presets", factory);
+    userPresets.add (menu, proc.currentPreset.load());
     menu.addSeparator();
 
     // reglages de jeu
     PopupMenu settings;
     const int pm = choice (proc, "pedalMode");
-    settings.addSectionHeader ("Pitch pedal direction");
+    settings.addSectionHeader ("Pitch Pedal Direction");
     settings.addItem (21, "Up heel = played note, toe = + Range", true, pm == 0);
     settings.addItem (22, "Down heel = played note, toe = - Range", true, pm == 1);
     settings.addItem (23, "Bipolar centre = played note", true, pm == 2);
-    settings.addItem (50, "MIDI pedals inverted (heel / toe)", true, flag (proc, "invert"));
-    settings.addItem (51, "Reset pitch pedal range (" + proc.pedalRangeText (0) + ")");
-    settings.addItem (52, "Reset octave pedal range (" + proc.pedalRangeText (1) + ")");
+    settings.addItem (50, "MIDI Pedals Inverted (Heel / Toe)", true, flag (proc, "invert"));
+    settings.addItem (51, "Reset Pitch Pedal Range (" + proc.pedalRangeText (0) + ")");
+    settings.addItem (52, "Reset Octave Pedal Range (" + proc.pedalRangeText (1) + ")");
     settings.addSeparator();
     const int wr = choice (proc, "octavePedalRange");
-    settings.addSectionHeader ("Octave pedal range");
+    settings.addSectionHeader ("Octave Pedal Range");
     settings.addItem (41, "Heel -1 oct  >  centre 0  >  toe +1 oct", true, wr == 0);
     settings.addItem (42, "Heel 0  >  toe +1 oct", true, wr == 1);
     settings.addItem (43, "Heel 0  >  toe -1 oct", true, wr == 2);
@@ -870,8 +840,8 @@ PopupMenu FantomineAudioProcessorEditor::buildContextMenu (int focus)
     }
     NineHandsMenu::addItem (midi, 30, "Learn: Bypass (" + ccText (proc.footswitchCC.load()) + ")", icoSwitch, true, lt == P::kLearnFootswitch);
     midi.addSeparator();
-    midi.addItem (1200, "Cancel MIDI learn", lt >= 0);
-    midi.addItem (1201, "Clear all MIDI assignments");
+    midi.addItem (1200, "Cancel MIDI Learn", lt >= 0);
+    midi.addItem (1201, "Clear All MIDI Assignments");
     midi.addSeparator();
     NineHandsWindow::addMidiFootswitchMode (midi, proc.midiFsLatching.load());
     menu.addSubMenu ("MIDI", midi);
@@ -879,8 +849,8 @@ PopupMenu FantomineAudioProcessorEditor::buildContextMenu (int focus)
 
     const char* names[numSizes] = { "60 %", "75 %", "100 %" };
     const int heights[numSizes] = { sizeHeight (0), sizeHeight (1), sizeHeight (2) };
-    menu.addSubMenu ("Plugin size", NineHandsWindow::sizeMenu (JucePlugin_Name, numSizes, names, heights, getHeight()));
-    menu.addSubMenu ("Glow intensity", NineHandsWindow::glowMenu (roundToInt (glow * 100.0f)));
+    menu.addSubMenu ("Plugin Size", NineHandsWindow::sizeMenu (JucePlugin_Name, numSizes, names, heights, getHeight()));
+    menu.addSubMenu ("Glow Intensity", NineHandsWindow::glowMenu (roundToInt (glow * 100.0f)));
     return menu;
 }
 
@@ -890,7 +860,7 @@ void FantomineAudioProcessorEditor::showContextMenu (int focus)
     menu.showMenuAsync (PopupMenu::Options().withMousePosition(),       // toujours la ou l'on clique
         [safe = Component::SafePointer<FantomineAudioProcessorEditor> (this)] (int r)
         {
-            if (safe == nullptr || r == 0) return;
+            if (safe == nullptr || r == 0 || safe->userPresets.handle (r)) return;
             auto& ed = *safe;
             auto& pr = ed.proc;
             int inst = pr.uiScaleIdx.load();
@@ -903,8 +873,6 @@ void FantomineAudioProcessorEditor::showContextMenu (int focus)
                 pr.setCurrentProgram (r - 100);
                 pr.updateHostDisplay (AudioProcessor::ChangeDetails().withProgramChanged (true));
             }
-            else if (r > 200 && r < 300) pr.loadUserPreset (r - 200);
-            else if (r > 300 && r < 400) { pr.saveUserPreset (r - 300); ed.flash ("Saved  User " + String (r - 300)); }
             else if (r >= 21 && r <= 23) ed.setChoice ("pedalMode", r - 21);
             else if (r >= 41 && r <= 43) ed.setChoice ("octavePedalRange", r - 41);
             else if (r == 30) pr.learnTarget.store (pr.learnTarget.load() == P::kLearnFootswitch ? -1 : P::kLearnFootswitch);

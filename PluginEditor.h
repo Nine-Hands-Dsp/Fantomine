@@ -83,6 +83,8 @@ private:
     FantomineAudioProcessor& proc;
     NineHandsMenu::MenuLnf menuLnf;
     NineHandsWindow::HostLock hostLock;    // fenetre du DAW : jamais sous 60 %, jamais au-dela de 150 %
+    NineHandsWindow::SizeKeeper sizeKeeper;
+    NineHandsPresets::Menus userPresets { proc.presets, *this, [this] (const juce::String& s) { flash (s); lastPresetCounter = proc.presetCounter.load(); } };
     juce::Typeface::Ptr mediumFace, boldFace, regularFace;
     std::unique_ptr<juce::Drawable> logo, subtitle;
     juce::Path namePath, printPath;          // noms des potards (clair) ; graduations, min/max, octave, jacks, BYPASS (gris)
@@ -114,7 +116,7 @@ private:
     int lastOctave = -1, lastMode = -1, lastWRange = -1;
     bool lastBypass = false, lastHold = false, lastInvert = true;
     float lastExp = -1.0f, lastOct = 0.0f;
-    juce::String lastPresetName;
+    int lastPresetCounter = 0;
 
     // dernier etat dessine
     float dPower = -1.0f, dTitle = -1.0f, dLed = -1.0f, dOct = -1.0f, dFoot = -1.0f, dStatus = -1.0f, dGlow = -1.0f;

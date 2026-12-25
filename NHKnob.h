@@ -3,7 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 // NINE HANDS | DSP : potard anime (skill potards-nine-hands-dsp).
-// Ombre, couronne, chapeau et repere tournent ensemble au meme angle, flou de mouvement selon la vitesse,
+// Ombre, couronne, chapeau et repere tournent ensemble au meme angle, toujours nets,
 // reflets fixes (lumiere en haut a gauche a 45 deg), ombre decalee a 45 deg vers le bas a droite.
 // Variante Fantomine : le repere (rainure + trait lumineux menthe) est dessine AU-DESSUS des reflets fixes
 // (une lumiere emise n'est pas assombrie par le reflet du chapeau) ; trait allume dose par setLight(),
@@ -20,9 +20,6 @@ public:
         float startAngle = juce::degreesToRadians (-135.0f);
         float endAngle   = juce::degreesToRadians ( 135.0f);
         juce::Point<float> shadowOffset { 0.025f, 0.025f };   // lumiere en haut a gauche a 45 deg -> ombre a 45 deg vers le bas a droite
-        float blurMax    = juce::degreesToRadians (40.0f);
-        float blurStep   = juce::degreesToRadians (3.0f);
-        float blurDecay  = 0.6f;
         float dragPixels = 250.0f;
         float hitRadius  = 0.5f;                               // rayon cliquable / cote du composant
     };
@@ -34,7 +31,6 @@ public:
     {
         attachment.sendInitialUpdate();
         shown = target;
-        lastAngle = angleFor (shown);
         setMouseCursor (juce::MouseCursor::UpDownResizeCursor);
         startTimerHz (30);
     }
@@ -45,8 +41,8 @@ public:
     void setLight (float v) { v = juce::jlimit (0.0f, 1.0f, v); if (v != light) { light = v; markerDirty = true; } }
     void setGlow  (float v) { v = juce::jlimit (0.0f, 1.0f, v); if (v != glow) { glow = v; markerDirty = true; } }
     void setForcedScale (float s) { forcedScale = s; resizeSettle = 1; }
-    // rendu immediat (captures) : pas de flou, cache a jour
-    void settle() { rebuildCache(); blurSpan = 0.0f; shown = target; lastAngle = angleFor (shown); markerDirty = true; renderNow(); }
+    // rendu immediat (captures) : cache a jour
+    void settle() { rebuildCache(); shown = target; markerDirty = true; renderNow(); }
 
     bool hitTest (int x, int y) override
     {
@@ -116,13 +112,7 @@ private:
 
         shown = target;
         const auto a = angleFor (shown);
-        const auto v = a - lastAngle;
-        lastAngle = a;
-        if (std::abs (v) > 1.0e-5f) blurDir = v > 0.0f ? 1.0f : -1.0f;
-        blurSpan = juce::jmax (juce::jmin (std::abs (v), style.blurMax), blurSpan * style.blurDecay);
-        if (blurSpan < 0.002f) blurSpan = 0.0f;
-
-        const bool changed = dirty || markerDirty || std::abs (a - drawnAngle) > 1.0e-4f || blurSpan != drawnSpan;
+        const bool changed = dirty || markerDirty || std::abs (a - drawnAngle) > 1.0e-4f;
         if (changed && stack.isValid()) renderNow();
     }
 
@@ -132,7 +122,7 @@ private:
         if (markerDirty) rebuildMarker();
         const auto a = angleFor (shown);
         renderFrame (a);
-        drawnAngle = a; drawnSpan = blurSpan; dirty = false;
+        drawnAngle = a; dirty = false;
         repaint();
     }
 
@@ -143,7 +133,6 @@ private:
         if (frame.getWidth() != w || frame.getHeight() != h)
         {
             frame   = juce::Image (juce::Image::ARGB, w, h, true);
-            scratch = juce::Image (juce::Image::ARGB, w, h, true);
         }
         frame.clear (frame.getBounds());
         juce::Graphics g (frame);
@@ -152,29 +141,10 @@ private:
         const auto b = getLocalBounds().toFloat();
         const auto d = juce::jmin (b.getWidth(), b.getHeight());
         const auto c = b.getCentre();
-        if (shadowCache.isValid()) drawBlurred (g, shadowCache, c + style.shadowOffset * d, a, false);
-        drawBlurred (g, stack, c, a, true);
+        if (shadowCache.isValid()) g.drawImageTransformed (shadowCache, place (shadowCache, c + style.shadowOffset * d, a), false);
+        g.drawImageTransformed (stack, place (stack, c, a), false);
         if (highlightCache.isValid()) g.drawImage (highlightCache, b.withSizeKeepingCentre (d, d));
-        if (markerStack.isValid()) drawBlurred (g, markerStack, c, a, true);
-    }
-
-    void drawBlurred (juce::Graphics& g, const juce::Image& img, juce::Point<float> c, float a, bool blur)
-    {
-        if (! blur || blurSpan <= 0.0f) { g.drawImageTransformed (img, place (img, c, a), false); return; }
-        const int n = juce::jlimit (4, 16, (int) std::ceil (blurSpan / style.blurStep) + 1);
-        scratch.clear (scratch.getBounds());
-        {
-            juce::Graphics gs (scratch);
-            gs.addTransform (juce::AffineTransform::scale (scale));
-            gs.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
-            for (int k = 0; k < n; ++k)
-            {
-                const auto t = (float) k / (float) (n - 1);
-                gs.setOpacity (1.0f / (float) (k + 1)); // moyenne progressive exacte
-                gs.drawImageTransformed (img, place (img, c, a - blurDir * blurSpan * t), false);
-            }
-        }
-        g.drawImage (scratch, getLocalBounds().toFloat());
+        if (markerStack.isValid()) g.drawImageTransformed (markerStack, place (markerStack, c, a), false);
     }
 
     juce::Image fit (const juce::Image& src) const
@@ -217,10 +187,10 @@ private:
     Layers layers;
     Style style;
     juce::ParameterAttachment attachment;
-    juce::Image stack, shadowCache, highlightCache, offCache, onCache, glowCache, markerStack, frame, scratch;
-    float scale = 1.0f, forcedScale = 0.0f, target = 0.0f, shown = 0.0f, lastAngle = 0.0f;
-    float blurSpan = 0.0f, blurDir = 1.0f, lastY = 0.0f;
-    float drawnAngle = 1.0e9f, drawnSpan = -1.0f;
+    juce::Image stack, shadowCache, highlightCache, offCache, onCache, glowCache, markerStack, frame;
+    float scale = 1.0f, forcedScale = 0.0f, target = 0.0f, shown = 0.0f;
+    float lastY = 0.0f;
+    float drawnAngle = 1.0e9f;
     float light = 1.0f, glow = 1.0f;
     int resizeSettle = 0, scaleTick = 0, cachePx = 0;
     bool dragging = false, dirty = true, markerDirty = true;

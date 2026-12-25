@@ -1,5 +1,4 @@
 #include "PluginProcessor.h"
-#include "NineHandsFolder.h"
 #include "PluginEditor.h"
 
 namespace
@@ -130,7 +129,6 @@ FantomineAudioProcessor::FantomineAudioProcessor()
     for (int i = 0; i < kNumQueued; ++i) { pendingValue[i] = 0.0f; pendingSet[i] = false; queuedParam[i] = apvts.getParameter (queuedId (i)); }
     for (auto& h : harmonics) h.store (0.0f);
 
-    loadUserPresetsFromDisk();
     startTimerHz (60);
 }
 
@@ -151,7 +149,7 @@ void FantomineAudioProcessor::parameterChanged (const juce::String& id, float ne
     else
     {
         if (id == "octave") shiftActive.store (false);   // levier touché (ou preset) : retour aux 3 positions
-        if (! applyingPreset.load()) presetDirty.store (true);
+        if (! applyingPreset.load()) currentPreset.store (NineHandsPresets::editedIndex);     // réglage du preset : son nom reste affiché, suivi de « * »
     }
 }
 
@@ -479,7 +477,6 @@ void FantomineAudioProcessor::applyValues (float glide, float range, float tone,
     setParam ("octave", (float) (octave + 1));
     setParam ("pedalMode", (float) pedalMode);
     applyingPreset.store (false);
-    presetDirty.store (false);
 }
 
 int FantomineAudioProcessor::getNumPrograms() { return (int) getFactoryPresets().size(); }
@@ -502,11 +499,13 @@ void FantomineAudioProcessor::loadFactoryPreset (int index)
     const auto& p = getFactoryPresets()[(size_t) index];
     applyValues (p.glide, p.range, p.tone, p.vibrato, p.speed, p.blend, p.octave, p.pedalMode);
     currentProgram = index;
-    currentPresetName = p.name;
+    currentPreset = index;
+    presets.noteFactory (index);
+    ++presetCounter;
 }
 
 //==============================================================================
-juce::File FantomineAudioProcessor::getUserPresetFile() const
+juce::File FantomineAudioProcessor::getUserPresetFile()
 {
     auto base = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory);
    #if JUCE_MAC
@@ -515,63 +514,18 @@ juce::File FantomineAudioProcessor::getUserPresetFile() const
     return base.getChildFile (nhd::folderName()).getChildFile ("Fantomine").getChildFile ("UserPresets.xml");
 }
 
-void FantomineAudioProcessor::loadUserPresetsFromDisk()
+
+void FantomineAudioProcessor::writePreset (juce::XmlElement& x) const
 {
-    const auto f = getUserPresetFile();
-    if (f.existsAsFile())
-        if (auto xml = juce::XmlDocument::parse (f))
-            userPresets = juce::ValueTree::fromXml (*xml);
-    if (! userPresets.isValid() || ! userPresets.hasType ("UserPresets"))
-        userPresets = juce::ValueTree ("UserPresets");
+    for (auto& id : kParamIds) x.setAttribute (id, (double) apvts.getRawParameterValue (id)->load());
 }
 
-void FantomineAudioProcessor::saveUserPresetsToDisk()
+void FantomineAudioProcessor::readPreset (const juce::XmlElement& x)
 {
-    const auto f = getUserPresetFile();
-    f.getParentDirectory().createDirectory();
-    if (auto xml = userPresets.createXml())
-        xml->writeTo (f);
-}
-
-bool FantomineAudioProcessor::isUserSlotUsed (int slot) const
-{
-    return userPresets.getChildWithProperty ("slot", slot).isValid();
-}
-
-juce::String FantomineAudioProcessor::getUserSlotName (int slot) const
-{
-    auto c = userPresets.getChildWithProperty ("slot", slot);
-    return c.isValid() ? c.getProperty ("name").toString() : juce::String();
-}
-
-void FantomineAudioProcessor::saveUserPreset (int slot)
-{
-    auto existing = userPresets.getChildWithProperty ("slot", slot);
-    if (existing.isValid()) userPresets.removeChild (existing, nullptr);
-
-    juce::ValueTree t ("Preset");
-    t.setProperty ("slot", slot, nullptr);
-    t.setProperty ("name", "User " + juce::String (slot), nullptr);
-    for (auto& id : kParamIds)
-        t.setProperty (id, apvts.getRawParameterValue (id)->load(), nullptr);
-    userPresets.appendChild (t, nullptr);
-    saveUserPresetsToDisk();
-    currentPresetName = "User " + juce::String (slot);
-    presetDirty.store (false);
-}
-
-bool FantomineAudioProcessor::loadUserPreset (int slot)
-{
-    auto t = userPresets.getChildWithProperty ("slot", slot);
-    if (! t.isValid()) return false;
     applyingPreset.store (true);
     for (auto& id : kParamIds)
-        if (t.hasProperty (id))
-            setParam (id.toRawUTF8(), (float) t.getProperty (id));
+        if (x.hasAttribute (id)) setParam (id.toRawUTF8(), (float) x.getDoubleAttribute (id));
     applyingPreset.store (false);
-    presetDirty.store (false);
-    currentPresetName = t.getProperty ("name").toString();
-    return true;
 }
 
 //==============================================================================
@@ -583,15 +537,14 @@ void FantomineAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
         state.setProperty ("cc" + juce::String (t), targetCC[(size_t) t].load(), nullptr);
     state.setProperty ("shiftActive", shiftActive.load(), nullptr);
     state.setProperty ("footswitchCC", footswitchCC.load(), nullptr);
-    state.setProperty ("uiScaleIdx", uiScaleIdx.load(), nullptr);
-    state.setProperty ("uiHeight", uiHeight.load(), nullptr);
     state.setProperty ("midiFsLatching", midiFsLatching.load(), nullptr);
     for (int i = 0; i < 2; ++i)
     {
         state.setProperty ("pedalMin" + juce::String (i), pedalMin[i].load(), nullptr);
         state.setProperty ("pedalMax" + juce::String (i), pedalMax[i].load(), nullptr);
     }
-    state.setProperty ("presetName", currentPresetName, nullptr);
+    state.setProperty ("currentPreset", currentPreset.load(), nullptr);
+    presets.store (state);
     state.setProperty ("program", currentProgram, nullptr);
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
@@ -616,26 +569,20 @@ void FantomineAudioProcessor::setStateInformation (const void* data, int sizeInB
         for (int t = 0; t < kNumTargets; ++t)
             if (t != kPitch && targetCC[(size_t) t].load() >= 0) factory = false;
         if (factory) targetCC[kPitch].store (-1);
-        uiHeight.store ((int) state.getProperty ("uiHeight", -1));
-        uiHeight.store (0);   // NINEHANDS_SIZE_SESSION : la fenetre rouvre a la taille par defaut du plugin (taille de l'instance gardee pendant la session seulement)
         midiFsLatching.store ((bool) state.getProperty ("midiFsLatching", false));
         for (int i = 0; i < 2; ++i)
         {
             pedalMin[i].store (juce::jlimit (0.0f, 1.0f, (float) (double) state.getProperty ("pedalMin" + juce::String (i), 1.0)));
             pedalMax[i].store (juce::jlimit (0.0f, 1.0f, (float) (double) state.getProperty ("pedalMax" + juce::String (i), 0.0)));
         }
-        {
-            // v2.1 : taille du menu (uiScaleIdx) ; projet plus ancien : sa hauteur si c'est une des trois tailles du menu
-            int idx = -1;
-            const int hs[3] = { 495, 557, 743 };
-            for (int i = 0; i < 3; ++i) if (uiHeight.load() > 0 && std::abs (uiHeight.load() - hs[i]) <= 2) idx = i;
-            uiScaleIdx.store (juce::jlimit (-1, 2, state.hasProperty ("midiFsLatching") ? (int) state.getProperty ("uiScaleIdx", -1) : idx));
-            uiScaleIdx.store (-1);   // NINEHANDS_SIZE_SESSION : la fenetre rouvre a la taille par defaut du plugin (taille de l'instance gardee pendant la session seulement)
-        }
-        currentPresetName = state.getProperty ("presetName", "Classic Theremin").toString();
         currentProgram = (int) state.getProperty ("program", 0);
         const bool wa = (bool) state.getProperty ("shiftActive", false);
+        const int cp = presets.restoreNamed (state, state.getProperty ("presetName", getFactoryPresets()[0].name).toString(), getNumPrograms(), [] (int i) { return getFactoryPresets()[(size_t) i].name; });
+        applyingPreset.store (true);                  // un rappel de projet n'est pas un réglage
         apvts.replaceState (state);
+        applyingPreset.store (false);
+        currentPreset = cp;
+        ++presetCounter;
         shiftActive.store (wa);
         expressionValue.store (apvts.getRawParameterValue ("expression")->load());
     }

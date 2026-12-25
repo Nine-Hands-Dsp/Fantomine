@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_dsp/juce_dsp.h>
 #include "FantomineDSP.h"
+#include "NineHandsPresets.h"
 
 //==============================================================================
 struct FactoryPreset
@@ -51,12 +52,12 @@ public:
     // presets
     static const std::vector<FactoryPreset>& getFactoryPresets();
     void loadFactoryPreset (int index);
-    void saveUserPreset (int slot);           // slot 1..9
-    bool loadUserPreset (int slot);
-    bool isUserSlotUsed (int slot) const;
-    juce::String getUserSlotName (int slot) const;
-    juce::String getCurrentPresetName() const { return currentPresetName; }
-    std::atomic<bool> presetDirty { false };   // un potard a bougé depuis le chargement
+    std::atomic<int> currentPreset { 0 };      // 0.. usine, puis userIndex / editedIndex de NineHandsPresets.h
+    std::atomic<int> presetCounter { 0 };      // +1 a chaque preset charge : la fenetre affiche son nom tout de suite
+    void writePreset (juce::XmlElement&) const;        // presets du dossier choisi (NineHandsPresets.h)
+    void readPreset (const juce::XmlElement&);
+    NineHandsPresets::Library presets { JucePlugin_Name, [this] (juce::XmlElement& x) { writePreset (x); }, [this] (const juce::XmlElement& x) { readPreset (x); },
+                                        [this] { currentPreset = NineHandsPresets::userIndex; ++presetCounter; }, [] (NineHandsPresets::Library& l) { l.importSlots (getUserPresetFile()); } };
 
     // MIDI : pédales d'expression (une par cible) et footswitch
     // v1.3 : MIDI Learn sur toutes les commandes (GLIDE, RANGE, TONE et le sens de la pédale en plus)
@@ -93,11 +94,9 @@ public:
     std::atomic<bool>  uiNote { false };
     std::array<double, 12> getHarmonicsSnapshot() const;
 
-    // taille de fenêtre mémorisée avec le projet (comme Ring Think) : 0 = 60 %, 1 = 75 %, 2 = 100 %,
+    // taille de fenêtre choisie au menu pour cette instance : 0 = 60 %, 1 = 75 %, 2 = 100 %,
     // -1 = pas de taille choisie pour cette instance (taille par défaut des nouvelles fenêtres)
     std::atomic<int> uiScaleIdx { -1 };
-    // v2 : hauteur de fenetre de cette instance (-1 = taille par defaut des nouvelles fenetres)
-    std::atomic<int> uiHeight { -1 };
 
     static constexpr int kStateVersion = 1;
 
@@ -112,9 +111,7 @@ private:
     float mapPedal (int which, float raw);
     void applyValues (float glide, float range, float tone, float vib, float speed,
                       float blend, int octave, int pedalMode);
-    juce::File getUserPresetFile() const;
-    void loadUserPresetsFromDisk();
-    void saveUserPresetsToDisk();
+    static juce::File getUserPresetFile();     // anciens emplacements User 1-9
 
     fantomine::TheremEngine engine;
     fantomine::Params params;
@@ -159,8 +156,6 @@ private:
 
     std::atomic<bool> applyingPreset { false };
     int currentProgram = 0;
-    juce::String currentPresetName { "Classic Theremin" };
-    juce::ValueTree userPresets { "UserPresets" };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (FantomineAudioProcessor)
 };
