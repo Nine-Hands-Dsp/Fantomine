@@ -1,4 +1,4 @@
-FANTOMINE v2.5.0 (NINE HANDS | DSP) - compilation locale
+FANTOMINE v2.5.1 (NINE HANDS | DSP) - compilation locale
 =========================================================
 
 Ce dossier contient tout le code et les images du plugin. Il suffit de lancer

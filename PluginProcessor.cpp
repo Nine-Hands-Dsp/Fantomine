@@ -546,14 +546,13 @@ void FantomineAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     state.setProperty ("currentPreset", currentPreset.load(), nullptr);
     presets.store (state);
     state.setProperty ("program", currentProgram, nullptr);
-    if (auto xml = state.createXml()) { ownSize.save (*xml); copyXmlToBinary (*xml, destData); }
+    if (auto xml = state.createXml()) copyXmlToBinary (*xml, destData);
 }
 
 void FantomineAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
 {
     if (auto xml = getXmlFromBinary (data, sizeInBytes))
     {
-        ownSize.load (*xml);
         auto state = juce::ValueTree::fromXml (*xml);
         if (! state.hasType (apvts.state.getType())) return;
         learnTarget.store (-1);

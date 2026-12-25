@@ -97,7 +97,7 @@ public:
 
     // taille de fenêtre choisie au menu pour cette instance : 0 = 60 %, 1 = 75 %, 2 = 100 %,
     // -1 = pas de taille choisie pour cette instance (taille par défaut des nouvelles fenêtres)
-    NineHandsSize::OwnSize ownSize;          // taille choisie pour cette fenêtre, enregistrée avec le projet
+    NineHandsSize::OwnSize ownSize;          // taille choisie pour cette fenêtre, le temps de la session
 
     static constexpr int kStateVersion = 1;
 
